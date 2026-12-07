@@ -1,0 +1,56 @@
+[package]
+name = "laravel-rust-passport-oidc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "OpenID Connect for Laravel for Rust's Passport: ID tokens, claims, discovery, JWKS, userinfo, RP-initiated logout, and back-channel logout."
+license = "MIT"
+readme = "README.md"
+keywords = ["laravel", "openid-connect", "oidc", "passport", "oauth2"]
+categories = ["authentication", "web-programming"]
+repository = "https://github.com/reusserdesign/laravel-rust-passport-oidc"
+
+[lib]
+name = "passport_oidc"
+path = "src/lib.rs"
+
+[features]
+default = ["database-sqlite"]
+database-sqlite = ["laravel-rust/database-sqlite", "laravel-rust-passport/database-sqlite"]
+database-mysql = ["laravel-rust/database-mysql", "laravel-rust-passport/database-mysql"]
+database-postgres = ["laravel-rust/database-postgres", "laravel-rust-passport/database-postgres"]
+# Helpers for an application's tests to read the ID tokens and logout tokens it issues. Enable it
+# in dev-dependencies.
+testing = []
+
+[dependencies]
+laravel-rust = { version = "0.1.4", default-features = false, features = ["database", "inertia"] }
+# Until Passport's extension hooks are released, develop against the checkout beside this one.
+laravel-rust-passport = { version = "0.3", path = "../laravel-rust-passport", default-features = false }
+base64 = "0.23"
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+laravel-rust-passport-oidc = { path = ".", features = ["testing"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+# Generating an RSA key is slow without optimizations, and tests sign tokens with one.
+[profile.dev.package.rsa]
+opt-level = 3
+
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+
+# Codes and refresh tokens take 100,000 rounds of PBKDF2 each, as in PHP.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.hmac]
+opt-level = 3
