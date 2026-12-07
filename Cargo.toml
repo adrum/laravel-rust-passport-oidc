@@ -8,7 +8,7 @@ license = "MIT"
 readme = "README.md"
 keywords = ["laravel", "openid-connect", "oidc", "passport", "oauth2"]
 categories = ["authentication", "web-programming"]
-repository = "https://github.com/reusserdesign/laravel-rust-passport-oidc"
+repository = "https://github.com/adrum/laravel-rust-passport-oidc"
 
 [lib]
 name = "passport_oidc"
