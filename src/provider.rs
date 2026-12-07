@@ -7,7 +7,7 @@ use passport::{Passport, PassportConfig, Scope};
 
 use crate::config::OidcConfig;
 use crate::id_token::{IdTokens, OPENID};
-use crate::{OpenIdUser, discovery};
+use crate::{OpenIdUser, discovery, userinfo};
 
 /// The service provider for Passport with OpenID Connect, for the application's user model `U`.
 /// Register it in place of [`passport::Passport`], whose provider it runs first:
@@ -25,6 +25,7 @@ use crate::{OpenIdUser, discovery};
 /// | --- | --- | --- |
 /// | `GET /.well-known/openid-configuration` | none | Discovery |
 /// | `GET /oauth/jwks` | none | The key set ID tokens are checked with |
+/// | `GET`, `POST /oauth/userinfo` | none | The user's claims, for an access token |
 pub struct OpenIdConnect<U> {
     passport: Passport<U>,
 }
@@ -83,6 +84,10 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
             }
             if settings.jwks {
                 route.get("/oauth/jwks", discovery::jwks);
+            }
+            if settings.userinfo {
+                route.get("/oauth/userinfo", userinfo::show::<U>);
+                route.post("/oauth/userinfo", userinfo::show::<U>);
             }
         });
     }

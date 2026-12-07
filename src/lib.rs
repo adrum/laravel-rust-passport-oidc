@@ -37,6 +37,7 @@ mod session;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod user;
+mod userinfo;
 
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
 pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
