@@ -34,6 +34,7 @@ pub struct OpenIdConnect<U> {
 }
 
 impl<U> OpenIdConnect<U> {
+    /// The provider, with Passport's inside it.
     #[must_use]
     pub const fn new() -> Self {
         Self {

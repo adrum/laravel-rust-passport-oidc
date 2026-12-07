@@ -27,6 +27,7 @@ pub const STANDARD_SCOPES: [&str; 4] = ["profile", "email", "address", "phone"];
 pub struct Claims(Map<String, Value>);
 
 impl Claims {
+    /// No claims.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -52,6 +53,7 @@ impl Claims {
         }
     }
 
+    /// The claim `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.0.get(name)
@@ -92,11 +94,14 @@ impl From<Value> for Claims {
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimSet {
+    /// The scope that releases the claims.
     pub scope: String,
+    /// The claims it releases.
     pub claims: Vec<String>,
 }
 
 impl ClaimSet {
+    /// The claims `scope` releases.
     #[must_use]
     pub fn new(scope: impl Into<String>, claims: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {

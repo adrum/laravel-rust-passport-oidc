@@ -36,7 +36,9 @@ pub struct OidcConfig {
     pub jwks: bool,
     /// Whether `GET` and `POST /oauth/userinfo` are served. Read from `OIDC_USERINFO`.
     pub userinfo: bool,
+    /// RP-initiated logout.
     pub end_session: EndSessionConfig,
+    /// Back-channel logout.
     pub backchannel_logout: BackchannelLogoutConfig,
 }
 
