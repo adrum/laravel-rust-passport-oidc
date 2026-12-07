@@ -7,6 +7,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use passport::{Passport, PassportConfig, Scope};
 
 use crate::config::OidcConfig;
+use crate::console::PruneSessionClients;
 use crate::id_token::{IdTokens, OPENID};
 use crate::{OpenIdUser, discovery, end_session, userinfo};
 
@@ -20,7 +21,7 @@ use crate::{OpenIdUser, discovery, end_session, userinfo};
 /// ```
 ///
 /// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, the
-/// migrations, and the routes:
+/// migrations, the `oidc:prune-session-clients` command, and the routes:
 ///
 /// | Route | Group | |
 /// | --- | --- | --- |
@@ -81,6 +82,10 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
         let settings = app.config().section::<OidcConfig>().clone();
 
         app.migrations().add(laravel::db::migrations!("database/migrations"));
+        app.commands().add::<PruneSessionClients>();
+        if settings.backchannel_logout.enabled {
+            app.schedule().command("oidc:prune-session-clients").daily();
+        }
 
         app.routing().routes(move |route| {
             if settings.discovery {

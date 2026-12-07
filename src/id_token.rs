@@ -40,6 +40,10 @@ impl<U: OpenIdUser> Extension for IdTokens<U> {
                     "auth_time".to_owned(),
                     json!(crate::session::auth_time(session, authorization.user_id)),
                 );
+                // Only with back-channel logout, which is what a `sid` is for.
+                if config().backchannel_logout.enabled {
+                    fields.insert("sid".to_owned(), json!(crate::session::session_id(session)));
+                }
             }
             Ok(fields)
         })
@@ -95,6 +99,16 @@ async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_
                 claims.remove(name);
             }
         }
+    }
+    claims.remove("sid");
+    // A refreshed ID token carries no `sid`: the session it named may be long over.
+    if let Some(Value::String(sid)) = issued.authorization.get("sid")
+        && settings.backchannel_logout.enabled
+    {
+        claims.insert("sid".to_owned(), json!(sid));
+        // Recorded now, when the client holds an ID token for the session. A client that never
+        // exchanged its code has nothing to log out of.
+        crate::backchannel::remember(sid, &client_id).await?;
     }
     crate::jwt::sign(issued.keys, "JWT", &Value::Object(claims))
 }

@@ -26,9 +26,11 @@
 //! `auth_time`, the client's `nonce`, and, with back-channel logout, the session's `sid`, as well
 //! as the claims the token's scopes release.
 
+mod backchannel;
 mod claims;
 pub mod clients;
 mod config;
+mod console;
 mod discovery;
 mod end_session;
 mod id_token;
@@ -41,6 +43,7 @@ pub mod testing;
 mod user;
 mod userinfo;
 
+pub use backchannel::{LOGOUT_EVENT, SendLogoutToken, clients_for, logout_token, notify};
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
 pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
 pub use discovery::openid_configuration;
@@ -63,8 +66,9 @@ pub fn claim_extractor() -> laravel::Result<ClaimExtractor> {
     ClaimExtractor::new(config::config().claim_sets).map_err(|error| laravel::Error::msg(error.to_string()))
 }
 
-/// Log the user out of this server, as the end session endpoint does. Use it in the
-/// application's own logout:
+/// Log the user out of this server and tell the clients that shared their session, as the end
+/// session endpoint does. Use it in the application's own logout, so signing out there signs
+/// the user out of clients too:
 ///
 /// ```ignore
 /// pub async fn destroy(auth: Auth<User>, session: Session) -> laravel::Result<Redirect> {
@@ -75,12 +79,19 @@ pub fn claim_extractor() -> laravel::Result<ClaimExtractor> {
 ///
 /// # Errors
 ///
-/// Fails when logging out does.
+/// Fails when logging out does. Telling clients is queued and only logged when it fails, since
+/// the user is signed out here whatever happens next.
 pub async fn logout<U: OpenIdUser>(auth: &Auth<U>, session: &Session) -> laravel::Result<()> {
-    if auth.check().await? {
+    // Read first: logging out empties the session and forgets the user.
+    let session_id = existing_session_id(session);
+    let subject = auth.id().await?.map(|id| id.to_string());
+    if subject.is_some() {
         auth.logout().await?;
     } else {
         session.invalidate()?;
+    }
+    if let Err(error) = notify(session_id.as_deref(), subject.as_deref()).await {
+        tracing::warn!(%error, "Back-channel logout couldn't tell clients of a logout.");
     }
     Ok(())
 }
