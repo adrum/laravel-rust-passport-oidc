@@ -27,8 +27,10 @@
 //! as the claims the token's scopes release.
 
 mod claims;
+pub mod clients;
 mod config;
 mod discovery;
+mod end_session;
 mod id_token;
 mod issuer;
 pub mod jwt;
@@ -42,11 +44,15 @@ mod userinfo;
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
 pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
 pub use discovery::openid_configuration;
+pub use end_session::LogoutInput;
 pub use id_token::OPENID;
 pub use issuer::issuer;
 pub use provider::OpenIdConnect;
 pub use session::{existing_session_id, record_login, session_id};
 pub use user::OpenIdUser;
+
+use laravel::auth::Auth;
+use laravel::session::Session;
 
 /// The claim sets in force: the standard scopes', then [`OidcConfig::claim_sets`].
 ///
@@ -55,4 +61,26 @@ pub use user::OpenIdUser;
 /// Fails when a configured claim set redefines a standard scope.
 pub fn claim_extractor() -> laravel::Result<ClaimExtractor> {
     ClaimExtractor::new(config::config().claim_sets).map_err(|error| laravel::Error::msg(error.to_string()))
+}
+
+/// Log the user out of this server, as the end session endpoint does. Use it in the
+/// application's own logout:
+///
+/// ```ignore
+/// pub async fn destroy(auth: Auth<User>, session: Session) -> laravel::Result<Redirect> {
+///     passport_oidc::logout(&auth, &session).await?;
+///     Ok(Redirect::to("/"))
+/// }
+/// ```
+///
+/// # Errors
+///
+/// Fails when logging out does.
+pub async fn logout<U: OpenIdUser>(auth: &Auth<U>, session: &Session) -> laravel::Result<()> {
+    if auth.check().await? {
+        auth.logout().await?;
+    } else {
+        session.invalidate()?;
+    }
+    Ok(())
 }

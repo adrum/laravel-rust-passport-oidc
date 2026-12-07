@@ -3,11 +3,12 @@ use std::fmt;
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
+use laravel::http::middleware::PreventRequestForgery;
 use passport::{Passport, PassportConfig, Scope};
 
 use crate::config::OidcConfig;
 use crate::id_token::{IdTokens, OPENID};
-use crate::{OpenIdUser, discovery, userinfo};
+use crate::{OpenIdUser, discovery, end_session, userinfo};
 
 /// The service provider for Passport with OpenID Connect, for the application's user model `U`.
 /// Register it in place of [`passport::Passport`], whose provider it runs first:
@@ -18,14 +19,15 @@ use crate::{OpenIdUser, discovery, userinfo};
 /// });
 /// ```
 ///
-/// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, and the
-/// routes:
+/// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, the
+/// migrations, and the routes:
 ///
 /// | Route | Group | |
 /// | --- | --- | --- |
 /// | `GET /.well-known/openid-configuration` | none | Discovery |
 /// | `GET /oauth/jwks` | none | The key set ID tokens are checked with |
 /// | `GET`, `POST /oauth/userinfo` | none | The user's claims, for an access token |
+/// | `GET`, `POST /oauth/logout`, with `OIDC_END_SESSION` | `web`, no CSRF token | RP-initiated logout |
 pub struct OpenIdConnect<U> {
     passport: Passport<U>,
 }
@@ -78,6 +80,8 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
         self.passport.register(app);
         let settings = app.config().section::<OidcConfig>().clone();
 
+        app.migrations().add(laravel::db::migrations!("database/migrations"));
+
         app.routing().routes(move |route| {
             if settings.discovery {
                 route.get("/.well-known/openid-configuration", discovery::show);
@@ -90,6 +94,18 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
                 route.post("/oauth/userinfo", userinfo::show::<U>);
             }
         });
+
+        let end_session = app.config().section::<OidcConfig>().end_session.clone();
+        if end_session.enabled {
+            app.routing().web(move |route| {
+                route.get(&end_session.path, end_session::logout::<U>);
+                // A logout arriving from a client's site carries no CSRF token. The confirmation
+                // page posts back a one-time token instead.
+                route
+                    .post(&end_session.path, end_session::logout::<U>)
+                    .without_middleware::<PreventRequestForgery>();
+            });
+        }
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
