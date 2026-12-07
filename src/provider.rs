@@ -1,0 +1,91 @@
+use std::fmt;
+
+use laravel::config::{Config, Env};
+use laravel::container::{Container, Registrar};
+use laravel::foundation::ServiceProvider;
+use passport::{Passport, PassportConfig, Scope};
+
+use crate::OpenIdUser;
+use crate::config::OidcConfig;
+use crate::id_token::{IdTokens, OPENID};
+
+/// The service provider for Passport with OpenID Connect, for the application's user model `U`.
+/// Register it in place of [`passport::Passport`], whose provider it runs first:
+///
+/// ```ignore
+/// laravel::Application::configure().with_providers(|providers| {
+///     providers.add(passport_oidc::OpenIdConnect::<User>::new());
+/// });
+/// ```
+///
+/// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, and ID tokens.
+pub struct OpenIdConnect<U> {
+    passport: Passport<U>,
+}
+
+impl<U> OpenIdConnect<U> {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            passport: Passport::new(),
+        }
+    }
+}
+
+impl<U> Default for OpenIdConnect<U> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<U> fmt::Debug for OpenIdConnect<U> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OpenIdConnect")
+    }
+}
+
+impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
+    fn config(&self, config: &mut Config, env: &Env) {
+        self.passport.config(config, env);
+        config.set(OidcConfig::from_env(env));
+
+        let passport = config.section_mut::<PassportConfig>();
+        if passport.issuer.is_none() {
+            passport.issuer = env.get::<String>("OIDC_ISSUER").filter(|issuer| !issuer.is_empty());
+        }
+        for (id, description) in [
+            (OPENID, "Sign you in with your account"),
+            ("profile", "See your profile: your name, picture, and similar details"),
+            ("email", "See your email address"),
+            ("address", "See your postal address"),
+            ("phone", "See your phone number"),
+        ] {
+            if passport.scope(id).is_none() {
+                passport.scopes.push(Scope::new(id, description));
+            }
+        }
+        passport.extensions.push(IdTokens::<U>::new());
+    }
+
+    fn register(&self, app: &mut Registrar) {
+        self.passport.register(app);
+    }
+
+    async fn boot(&self, app: &Container) -> laravel::Result<()> {
+        self.passport.boot(app).await?;
+        let settings = app.config().section::<OidcConfig>().clone();
+        crate::claim_extractor()?;
+        let passport = app.config().section::<PassportConfig>().clone();
+        if let Some(set) = settings
+            .claim_sets
+            .iter()
+            .find(|set| passport.scope(&set.scope).is_none())
+        {
+            return Err(laravel::Error::msg(format!(
+                "The claim set for \"{}\" needs the scope registered with Passport too.",
+                set.scope
+            )));
+        }
+        Ok(())
+    }
+}

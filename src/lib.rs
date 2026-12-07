@@ -1,8 +1,55 @@
 //! OpenID Connect for [Passport](https://crates.io/crates/laravel-rust-passport), as
-//! `ronvanderheijden/openid-connect` is for Laravel Passport.
+//! `ronvanderheijden/openid-connect` is for Laravel Passport: Passport's token endpoint answers
+//! grants with the `openid` scope with ID tokens, and the application serves discovery, a key
+//! set, userinfo, and, when turned on, RP-initiated and back-channel logout.
+//!
+//! Register [`OpenIdConnect`] in place of Passport's provider, and implement [`OpenIdUser`] for
+//! the user model as well as [`passport::OAuthUser`]:
+//!
+//! ```ignore
+//! impl passport_oidc::OpenIdUser for User {
+//!     async fn claims(&self) -> laravel::Result<passport_oidc::Claims> {
+//!         Ok(passport_oidc::Claims::new()
+//!             .with("name", &self.name)
+//!             .with("email", &self.email)
+//!             .with("email_verified", self.email_verified_at.is_some()))
+//!     }
+//! }
+//!
+//! laravel::Application::configure().with_providers(|providers| {
+//!     providers.add(passport_oidc::OpenIdConnect::<User>::new());
+//! });
+//! ```
+//!
+//! ID tokens are RS256 JWTs signed with Passport's key, named by its JWK thumbprint. They carry
+//! `iss`, `sub`, `aud`, `azp`, `iat`, `exp`, `at_hash`, and, from the authorization code grant,
+//! `auth_time`, the client's `nonce`, and, with back-channel logout, the session's `sid`, as well
+//! as the claims the token's scopes release.
 
 mod claims;
+mod config;
+mod id_token;
+mod issuer;
+pub mod jwt;
+mod provider;
+mod session;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod user;
 
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
+pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
+pub use id_token::OPENID;
+pub use issuer::issuer;
+pub use provider::OpenIdConnect;
+pub use session::{existing_session_id, record_login, session_id};
 pub use user::OpenIdUser;
+
+/// The claim sets in force: the standard scopes', then [`OidcConfig::claim_sets`].
+///
+/// # Errors
+///
+/// Fails when a configured claim set redefines a standard scope.
+pub fn claim_extractor() -> laravel::Result<ClaimExtractor> {
+    ClaimExtractor::new(config::config().claim_sets).map_err(|error| laravel::Error::msg(error.to_string()))
+}

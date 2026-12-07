@@ -1,0 +1,100 @@
+//! ID tokens: Passport's token endpoint answers a grant with the `openid` scope with an
+//! `id_token` beside the access token, for the authorization code, refresh token, device code,
+//! and password grants. The authorization code carries what only the authorization request
+//! knows: the client's `nonce`, the session's `sid`, and when the user signed in.
+
+use std::marker::PhantomData;
+
+use passport::extension::{Authorization, BoxFuture, Extension, Fields, IssuedToken};
+use serde_json::{Value, json};
+
+use crate::OpenIdUser;
+use crate::config::config;
+
+/// The scope that asks for an ID token.
+pub const OPENID: &str = "openid";
+
+/// Passport's extension for ID tokens, for the user model `U`.
+pub(crate) struct IdTokens<U>(PhantomData<fn() -> U>);
+
+impl<U> IdTokens<U> {
+    pub(crate) const fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<U: OpenIdUser> Extension for IdTokens<U> {
+    fn authorization<'a>(&'a self, authorization: &'a Authorization<'a>) -> BoxFuture<'a, laravel::Result<Fields>> {
+        Box::pin(async move {
+            let mut fields = Fields::new();
+            if !authorization.scopes.iter().any(|scope| scope == OPENID) {
+                return Ok(fields);
+            }
+            if let Some(nonce) = authorization.param("nonce") {
+                fields.insert("nonce".to_owned(), json!(nonce));
+            }
+            // This is the only request with the user's session: the token request comes from the
+            // client, without one, so what the ID token says about the session is caught here.
+            if let Ok(session) = authorization.request.session() {
+                fields.insert(
+                    "auth_time".to_owned(),
+                    json!(crate::session::auth_time(session, authorization.user_id)),
+                );
+            }
+            Ok(fields)
+        })
+    }
+
+    fn token_response<'a>(&'a self, issued: &'a IssuedToken<'a>) -> BoxFuture<'a, laravel::Result<Fields>> {
+        Box::pin(async move {
+            let mut fields = Fields::new();
+            let Some(user_id) = issued.user_id else {
+                return Ok(fields);
+            };
+            if !issued.scopes.iter().any(|scope| scope == OPENID) {
+                return Ok(fields);
+            }
+            let Some(user) = U::find_oauth_user(user_id).await? else {
+                return Ok(fields);
+            };
+            let id_token = id_token(&user, user_id, issued).await?;
+            fields.insert("id_token".to_owned(), json!(id_token));
+            Ok(fields)
+        })
+    }
+}
+
+/// The ID token for `user` that goes with `issued`.
+async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_>) -> laravel::Result<String> {
+    let settings = config();
+    let client_id = issued.client.id.to_string();
+    let now = laravel::now().timestamp().as_second();
+
+    let mut claims = serde_json::Map::new();
+    if settings.claims_in_id_token {
+        claims = crate::claim_extractor()?.extract(issued.scopes, &user.claims().await?);
+    }
+    // After the user's claims, so none of them can stand in for these.
+    for (name, value) in [
+        ("iss", json!(crate::issuer())),
+        ("sub", json!(user_id.to_string())),
+        ("aud", json!(client_id)),
+        ("azp", json!(client_id)),
+        ("iat", json!(now)),
+        ("exp", json!(now + settings.id_token_lifetime.as_secs())),
+        ("at_hash", json!(crate::jwt::at_hash(issued.access_token))),
+    ] {
+        claims.insert(name.to_owned(), value);
+    }
+    for name in ["nonce", "auth_time"] {
+        match issued.authorization.get(name) {
+            Some(value) if !value.is_null() => {
+                claims.insert(name.to_owned(), value.clone());
+            }
+            _ => {
+                claims.remove(name);
+            }
+        }
+    }
+    crate::jwt::sign(issued.keys, "JWT", &Value::Object(claims))
+}
