@@ -25,8 +25,9 @@ testing = []
 
 [dependencies]
 laravel-rust = { version = "0.1.4", default-features = false, features = ["database", "inertia"] }
-# Until Passport's extension hooks are released, develop against the checkout beside this one.
-laravel-rust-passport = { version = "0.3", path = "../laravel-rust-passport", default-features = false }
+# Passport's extension hooks arrived in 0.3.1. Until it is on crates.io, Cargo builds the
+# tagged release from GitHub; `cargo publish` uses the crates.io version.
+laravel-rust-passport = { version = "0.3.1", git = "https://github.com/reusserdesign/laravel-rust-passport", tag = "v0.3.1", default-features = false }
 base64 = "0.23"
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }

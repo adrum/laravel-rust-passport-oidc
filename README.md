@@ -8,7 +8,7 @@ ID tokens are RS256 JWTs signed with Passport's key and named by its JWK thumbpr
 
 ```toml
 [dependencies]
-laravel-rust-passport = "0.3"
+laravel-rust-passport = "0.3.1"
 laravel-rust-passport-oidc = "0.1"
 ```
 

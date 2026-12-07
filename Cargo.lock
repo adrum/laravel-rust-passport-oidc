@@ -2104,7 +2104,8 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-passport"
-version = "0.3.0"
+version = "0.3.1"
+source = "git+https://github.com/reusserdesign/laravel-rust-passport?tag=v0.3.1#1bd8ac603b9022dcf6d90b291929c0218cd3fc18"
 dependencies = [
  "aes",
  "base64 0.23.1",
