@@ -28,6 +28,7 @@
 
 mod claims;
 mod config;
+mod discovery;
 mod id_token;
 mod issuer;
 pub mod jwt;
@@ -39,6 +40,7 @@ mod user;
 
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
 pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
+pub use discovery::openid_configuration;
 pub use id_token::OPENID;
 pub use issuer::issuer;
 pub use provider::OpenIdConnect;

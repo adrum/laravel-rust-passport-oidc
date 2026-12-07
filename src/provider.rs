@@ -5,9 +5,9 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use passport::{Passport, PassportConfig, Scope};
 
-use crate::OpenIdUser;
 use crate::config::OidcConfig;
 use crate::id_token::{IdTokens, OPENID};
+use crate::{OpenIdUser, discovery};
 
 /// The service provider for Passport with OpenID Connect, for the application's user model `U`.
 /// Register it in place of [`passport::Passport`], whose provider it runs first:
@@ -18,7 +18,13 @@ use crate::id_token::{IdTokens, OPENID};
 /// });
 /// ```
 ///
-/// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, and ID tokens.
+/// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, and the
+/// routes:
+///
+/// | Route | Group | |
+/// | --- | --- | --- |
+/// | `GET /.well-known/openid-configuration` | none | Discovery |
+/// | `GET /oauth/jwks` | none | The key set ID tokens are checked with |
 pub struct OpenIdConnect<U> {
     passport: Passport<U>,
 }
@@ -69,6 +75,16 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
 
     fn register(&self, app: &mut Registrar) {
         self.passport.register(app);
+        let settings = app.config().section::<OidcConfig>().clone();
+
+        app.routing().routes(move |route| {
+            if settings.discovery {
+                route.get("/.well-known/openid-configuration", discovery::show);
+            }
+            if settings.jwks {
+                route.get("/oauth/jwks", discovery::jwks);
+            }
+        });
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
