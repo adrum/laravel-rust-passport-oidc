@@ -24,7 +24,7 @@ database-postgres = ["laravel-rust/database-postgres", "laravel-rust-passport/da
 testing = []
 
 [dependencies]
-laravel-rust = { version = "0.1.4", default-features = false, features = ["database", "inertia"] }
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "inertia"] }
 # Passport's extension hooks arrived in 0.3.1. Until it is on crates.io, Cargo builds the
 # tagged release from GitHub; `cargo publish` uses the crates.io version.
 laravel-rust-passport = { version = "0.3.1", git = "https://github.com/reusserdesign/laravel-rust-passport", tag = "v0.3.1", default-features = false }
