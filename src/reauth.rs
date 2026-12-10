@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 
 use laravel::auth::Auth;
+use laravel::axum::extract::FromRequestParts as _;
 use laravel::http::{Method, Middleware, Next, Redirect, Request, Response};
 use passport::{Client, PassportConfig};
 
@@ -85,8 +86,8 @@ impl<U: OpenIdUser> Middleware for Reauthenticate<U> {
 
         // `Auth` comes from the request's parts, which a middleware reaches by taking the
         // request apart.
-        let (parts, body) = request.into_http().into_parts();
-        let auth = Auth::<U>::of(&parts).await?;
+        let (mut parts, body) = request.into_http().into_parts();
+        let auth = Auth::<U>::from_request_parts(&mut parts, &()).await?;
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
         let (Some(user_id), Ok(session)) = (auth.id().await?, request.session()) else {
             return Ok(next.run(request).await);

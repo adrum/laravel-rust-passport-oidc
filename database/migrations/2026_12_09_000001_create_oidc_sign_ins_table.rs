@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 /// When and how the user signed in for each grant, by its latest access token and the SHA-256 of
 /// its refresh token, for the ID tokens of its refreshes.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if tx.schema().has_table("oidc_sign_ins").await? {
         return Ok(());
     }

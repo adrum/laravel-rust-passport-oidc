@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 /// Which clients took part in which session, so back-channel logout tells the clients involved
 /// and no others. The same table the PHP package's migration makes.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if tx.schema().has_table("oidc_session_clients").await? {
         return Ok(());
     }
