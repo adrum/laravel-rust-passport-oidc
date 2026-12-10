@@ -137,7 +137,7 @@ With `prompt=none`, a user whose sign-in is older than `max_age` is sent back to
 
 Passport's own routes, such as `/oauth/authorize` and `/oauth/token`, stay as they are. Allow the new paths in the application's CORS settings with Passport's.
 
-While ID-JAGs are issued or accepted, global middleware answers `POST /oauth/token` for their grant types ahead of Passport, which answers every other grant type, and serves Passport's `/.well-known/oauth-authorization-server` with the grants added.
+Global middleware goes ahead of Passport at `POST /oauth/token`. While ID-JAGs are issued or accepted, it answers their grant types, and Passport answers every other grant type, and it keeps each grant's sign-in for its refreshed ID tokens. It also serves Passport's `/.well-known/oauth-authorization-server` with the ID-JAG grants that are on, and `/oauth/jwks` as its `jwks_uri`, since Passport's own key set lacks the `kid` ID tokens and ID-JAGs name, and an authorization server that accepts ID-JAGs finds the issuer's keys through this metadata first.
 
 ## Issuing ID-JAGs
 

@@ -147,3 +147,22 @@ async fn a_claim_set_for_an_unregistered_scope_stops_the_application() {
 
     assert!(error.to_string().contains("company"), "{error}");
 }
+
+#[tokio::test]
+async fn the_authorization_server_metadata_names_the_key_set_id_tokens_are_signed_with() {
+    let app = app();
+
+    let metadata = app.get("/.well-known/oauth-authorization-server").await.json();
+
+    assert_eq!(metadata["jwks_uri"], "http://localhost/oauth/jwks");
+    let keys = app.get("/oauth/jwks").await.json();
+    let kid = app
+        .scope(async || laravel::resolve::<passport::Keys>().await)
+        .await
+        .map(|keys| passport_oidc::jwt::kid(&keys))
+        .unwrap();
+    assert!(
+        keys["keys"].as_array().unwrap().iter().any(|key| key["kid"] == kid),
+        "the ID token key is in it"
+    );
+}

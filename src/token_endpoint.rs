@@ -151,12 +151,18 @@ fn is_form(request: &Request) -> bool {
 }
 
 /// Passport's authorization server metadata
-/// ([RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414)), with the ID-JAG grants that are
-/// on, as `/.well-known/oauth-authorization-server` and discovery serve it.
+/// ([RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414)), with this package's key set, and
+/// the ID-JAG grants that are on, as `/.well-known/oauth-authorization-server` and discovery serve it.
 #[must_use]
 pub fn authorization_server_metadata() -> Value {
     let settings = config();
     let mut metadata = passport::authorization_server_metadata();
+    // Passport's key set names its key by Passport's `kid` alone. ID tokens and ID-JAGs name it by
+    // its thumbprint, which only this package's key set adds, and an authorization server that
+    // accepts ID-JAGs finds the issuer's keys through this metadata first.
+    if settings.jwks {
+        metadata["jwks_uri"] = json!(laravel::url::to("/oauth/jwks"));
+    }
     if settings.token_exchange.id_jag.enabled {
         if let Some(grants) = metadata["grant_types_supported"].as_array_mut() {
             grants.push(json!(GRANT_TYPE_TOKEN_EXCHANGE));
