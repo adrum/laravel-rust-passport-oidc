@@ -14,6 +14,8 @@ use crate::reauth::Reauthenticate;
 use crate::token_endpoint::TokenEndpoint;
 use crate::{OpenIdUser, discovery, end_session, userinfo};
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 /// The service provider for Passport with OpenID Connect, for the application's user model `U`.
 /// Register it in place of [`passport::Passport`], whose provider it runs first:
 ///
@@ -90,7 +92,7 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
         self.passport.register(app);
         let settings = app.config().section::<OidcConfig>().clone();
 
-        app.migrations().add(laravel::db::migrations!("database/migrations"));
+        app.migrations().add(migrations());
         app.commands().add::<PruneSessionClients>();
         // After the session starts, which the web group does first.
         app.middleware().web(|web| {

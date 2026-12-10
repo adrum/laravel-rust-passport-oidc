@@ -19,6 +19,8 @@ use passport_oidc::{Claims, OpenIdConnect, OpenIdUser};
 
 pub use serde_json::{Value, json};
 
+laravel::db::migrations!(fn migrations = "tests/fixtures/migrations");
+
 /// The PKCE pair from RFC 7636, appendix B.
 pub const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 pub const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
@@ -211,7 +213,7 @@ fn configure(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> larav
         .with_providers(|providers| {
             providers.add(OpenIdConnect::<User>::new());
         })
-        .with_migrations(laravel::db::migrations!("tests/fixtures/migrations"))
+        .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<laravel::model::Users<User>>();
             auth.__page(laravel::auth::__PageKind::Login, login, concat!(file!(), ":", line!()));
