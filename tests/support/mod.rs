@@ -108,6 +108,16 @@ async fn log_in_and_record(
     Ok("Signed in")
 }
 
+/// Who an access token acts for, on a resource that takes Passport's tokens, such as an MCP
+/// server.
+async fn me(request: laravel::http::Request) -> laravel::Result<laravel::http::Json<Value>> {
+    let token = passport::token(&request).await?.expect("the guard let a token through");
+    let user = User::find(token.user_id.expect("a user"))
+        .await?
+        .expect("the user exists");
+    Ok(laravel::http::Json(json!({ "id": user.id, "email": user.email })))
+}
+
 /// The application's own logout, which tells clients too.
 async fn log_out(auth: Auth<User>, session: laravel::session::Session) -> laravel::Result<&'static str> {
     passport_oidc::logout(&auth, &session).await?;
@@ -165,6 +175,14 @@ fn configure(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> larav
             });
         })
         .with_routing(|routing, _| {
+            routing.routes(|route| {
+                route
+                    .middleware(laravel::auth::Authenticate::via::<passport::TokenGuard<User>>())
+                    .group(|route| {
+                        route.get("/mcp", me);
+                        route.get("/mcp/other", me);
+                    });
+            });
             routing.web(|route| {
                 route.get("/login", login);
                 route.post("/test/login/{id}", log_in_as);

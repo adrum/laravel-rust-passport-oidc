@@ -8,6 +8,7 @@ use passport::{Passport, PassportConfig, Scope};
 
 use crate::config::OidcConfig;
 use crate::console::PruneSessionClients;
+use crate::id_jag::IdJagKeys;
 use crate::id_token::{IdTokens, OPENID};
 use crate::token_endpoint::TokenEndpoint;
 use crate::{OpenIdUser, discovery, end_session, userinfo};
@@ -31,9 +32,9 @@ use crate::{OpenIdUser, discovery, end_session, userinfo};
 /// | `GET`, `POST /oauth/userinfo` | none | The user's claims, for an access token |
 /// | `GET`, `POST /oauth/logout`, with `OIDC_END_SESSION` | `web`, no CSRF token | RP-initiated logout |
 ///
-/// While it issues ID-JAGs, global middleware answers `POST /oauth/token` for the token exchange
-/// grant type, and the authorization server metadata, ahead of Passport, which answers every
-/// other grant type.
+/// While it issues or accepts ID-JAGs, global middleware answers `POST /oauth/token` for the token
+/// exchange or JWT bearer grant type, and the authorization server metadata, ahead of Passport,
+/// which answers every other grant type.
 pub struct OpenIdConnect<U> {
     passport: Passport<U>,
 }
@@ -89,8 +90,12 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
 
         app.migrations().add(laravel::db::migrations!("database/migrations"));
         app.commands().add::<PruneSessionClients>();
-        if settings.token_exchange.id_jag.enabled {
-            // Passport answers /oauth/token and its metadata, so the grant goes in front of it.
+        if settings.jwt_bearer.id_jag.enabled {
+            app.singleton(async |_| Ok(IdJagKeys::default()));
+        }
+        if settings.token_exchange.id_jag.enabled || settings.jwt_bearer.id_jag.enabled {
+            // Passport answers /oauth/token and its metadata, so the ID-JAG grants go in front of
+            // it.
             app.middleware().append(TokenEndpoint::<U>::new());
         }
         if settings.backchannel_logout.enabled {

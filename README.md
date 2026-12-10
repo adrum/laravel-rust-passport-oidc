@@ -1,6 +1,6 @@
 # OpenID Connect for Passport
 
-[OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html) for [Passport for Laravel for Rust](https://github.com/reusserdesign/laravel-rust-passport), after [ronvanderheijden/openid-connect](https://github.com/ronvanderheijden/openid-connect) for Laravel Passport: ID tokens from the token endpoint, claims released scope by scope, discovery, a JSON Web Key Set, userinfo, RP-initiated logout, and back-channel logout.
+[OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html) for [Passport for Laravel for Rust](https://github.com/reusserdesign/laravel-rust-passport), after [ronvanderheijden/openid-connect](https://github.com/ronvanderheijden/openid-connect) for Laravel Passport: ID tokens from the token endpoint, claims released scope by scope, discovery, a JSON Web Key Set, userinfo, RP-initiated logout, back-channel logout, and ID-JAGs, both issuing them through a token exchange and accepting them in the JWT bearer grant.
 
 ID tokens are RS256 JWTs signed with Passport's key and named by its JWK thumbprint ([RFC 7638](https://datatracker.ietf.org/doc/html/rfc7638)). The authorization code, refresh token, device code, and password grants answer a request with the `openid` scope with an `id_token` beside the access token, carrying `iss`, `sub`, `aud`, `azp`, `iat`, `exp`, and `at_hash`, and from the authorization code grant, `auth_time`, the client's `nonce`, and, with back-channel logout, the session's `sid`.
 
@@ -67,6 +67,7 @@ laravel migrate
 | `OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL` | `300` | Seconds an ID-JAG lasts at most |
 | `OIDC_TOKEN_EXCHANGE_ID_JAG_LEEWAY` | `60` | Seconds of clock drift allowed on the ID token's `exp` |
 | `OIDC_TOKEN_EXCHANGE_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT` | `true` | Refuse clients without a secret |
+| `OIDC_JWT_BEARER_ID_JAG_*` | | [Accept ID-JAGs](#accepting-id-jags) |
 
 Change anything else in `with_config`, through `OidcConfig` and Passport's `PassportConfig`.
 
@@ -123,7 +124,7 @@ Without it, `auth_time` is when the authorization endpoint first saw the user si
 
 Passport's own routes, such as `/oauth/authorize` and `/oauth/token`, stay as they are. Allow the new paths in the application's CORS settings with Passport's.
 
-While ID-JAGs are issued, global middleware answers `POST /oauth/token` for their grant type ahead of Passport, which answers every other grant type, and serves Passport's `/.well-known/oauth-authorization-server` with the grant added.
+While ID-JAGs are issued or accepted, global middleware answers `POST /oauth/token` for their grant types ahead of Passport, which answers every other grant type, and serves Passport's `/.well-known/oauth-authorization-server` with the grants added.
 
 ## Issuing ID-JAGs
 
@@ -174,6 +175,75 @@ Before asking the policy, the grant checks that:
 The ID-JAG is signed with the key and `kid` that sign ID tokens, with the header `typ` `oauth-id-jag+jwt`, and carries `iss`, `sub`, `aud`, `client_id` (the client's ID at the other server), `jti`, `iat`, `exp`, `resource` and `scope` when set, and `auth_time`, `amr`, and `acr` copied from the ID token. It lasts as long as the policy says, at most `OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL` seconds. The answer is `access_token`, `issued_token_type`, `token_type` `N_A`, and `expires_in`, with `scope` when it differs from what was asked, and `Cache-Control: no-store`. Nothing is stored: `IdJagIssued` is dispatched for each one, for an audit log.
 
 Discovery and the authorization server metadata then list the grant type in `grant_types_supported`, and `identity_chaining_requested_token_types_supported`.
+
+## Accepting ID-JAGs
+
+The provider can also play the other side: accept ID-JAGs that a trusted enterprise IdP issued, in the JWT bearer grant ([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)), and answer with a Passport access token for its own user, bound to one of its resources, such as its MCP server:
+
+```
+POST /oauth/token
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+&assertion=<ID-JAG>
+&scope=<optional, a subset of the ID-JAG's scope>
+&resource=<optional, must match the ID-JAG's resource>
+```
+
+Turn it on, name the resources and the issuers to trust, and give a subject resolver, which finds the user an ID-JAG is for, or the application won't boot:
+
+```ini
+OIDC_JWT_BEARER_ID_JAG_ENABLED=true
+OIDC_JWT_BEARER_ID_JAG_RESOURCES=https://app.example.com/mcp
+OIDC_JWT_BEARER_ID_JAG_TRUSTED_ISSUERS=acme-id
+OIDC_JWT_BEARER_ID_JAG_ACME_ID_ISSUER=https://id.example.com
+OIDC_JWT_BEARER_ID_JAG_ACME_ID_SUBJECT_CLAIM=public_id
+OIDC_JWT_BEARER_ID_JAG_ACME_ID_ALLOW_EMAIL_FALLBACK=true
+```
+
+```rust
+.with_config(|config, _| {
+    config.section_mut::<passport_oidc::OidcConfig>().jwt_bearer.id_jag.subject_resolver =
+        Some(passport_oidc::SubjectResolver::new(|subject| async move {
+            if let Some(user) = User::query().filter(User::acme_id.eq(subject.subject.clone())).first().await? {
+                return Ok(Some(user.id));
+            }
+            let Some(email) = subject.email_fallback().map(str::to_owned) else {
+                return Ok(None);
+            };
+            Ok(User::query().filter(User::email.eq(email)).first().await?.map(|user| user.id))
+        }));
+})
+```
+
+Match on `subject`, the value of the issuer's subject claim, first, and on the email only through `email_fallback()`, which gives it when the issuer allows the fallback, and `email_verified` is JSON `true`, or the issuer is trusted not to need it. Return `None` when there's no user. The resolver may create the user, but two requests replaying one ID-JAG can both reach it, so find before creating. A user who may not connect the client, by `OAuthUser::may_connect`, is refused too.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `OIDC_JWT_BEARER_ID_JAG_AUDIENCE` | the issuer | What an ID-JAG's `aud` must equal |
+| `OIDC_JWT_BEARER_ID_JAG_ALGORITHMS` | `RS256,ES256` | Also `RS384`, `RS512`, or `ES384`. Never `none` or HMAC. |
+| `OIDC_JWT_BEARER_ID_JAG_LEEWAY` | `60` | Seconds of clock drift allowed on `exp`, `iat`, and `nbf` |
+| `OIDC_JWT_BEARER_ID_JAG_MAX_LIFETIME` | `600` | The longest an ID-JAG may be valid for, in seconds |
+| `OIDC_JWT_BEARER_ID_JAG_RESOURCES` | none | The resources tokens may be for. Required. |
+| `OIDC_JWT_BEARER_ID_JAG_DEFAULT_RESOURCE` | none | The resource when neither the ID-JAG nor the request names one |
+| `OIDC_JWT_BEARER_ID_JAG_ISSUE_REFRESH_TOKEN` | `false` | Also issue a refresh token, which stays bound to the resource |
+| `OIDC_JWT_BEARER_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT` | `true` | Refuse clients without a secret |
+| `OIDC_JWT_BEARER_ID_JAG_JWKS_CACHE_TTL` | `3600` | Seconds an issuer's keys are kept |
+| `OIDC_JWT_BEARER_ID_JAG_ALLOW_PRIVATE_HOSTS` | `false` | Fetch issuers' metadata and keys from private addresses and over plain HTTP, in local development |
+| `OIDC_JWT_BEARER_ID_JAG_TRUSTED_ISSUERS` | none | The issuers to trust, by name. Required. |
+
+Each trusted issuer reads `OIDC_JWT_BEARER_ID_JAG_{NAME}_ISSUER` (required), `_JWKS_URI` (found from the issuer's RFC 8414 metadata, then its OpenID Connect discovery, unless set), `_ALLOWED_CLIENT_IDS` (any client unless set), `_SUBJECT_CLAIM` (`sub`), `_ALLOW_EMAIL_FALLBACK`, and `_TRUST_UNVERIFIED_EMAIL`. They're `JwtBearerIdJagConfig` and `TrustedIssuer` in `with_config`, too.
+
+Add `urn:ietf:params:oauth:grant-type:jwt-bearer` to the grant types of each client that presents ID-JAGs. Its ID must be the `client_id` the IdP puts in them for this provider.
+
+An ID-JAG is refused with `invalid_grant`, `The assertion is invalid.`, unless its header's `typ` is `oauth-id-jag+jwt` and its `alg` allowed; its `iss` is trusted; it has no `cnf`; a key the issuer publishes signed it; it has `iss`, `sub`, `aud`, `client_id`, `jti`, `exp`, and `iat`; its `aud` names this server alone; it's current, and valid no longer than the maximum; and its `client_id` is the client that authenticated. The reason is logged, as one of `malformed`, `typ`, `alg`, `iss`, `cnf`, `kid`, `jwks`, `jwk`, `signature`, `claims`, `aud`, `exp`, `iat`, `nbf`, `lifetime`, `client_id`, `resource`, `scope`, or `replay`, the same as [openid-connect](https://github.com/adrum/openid-connect)'s, with whose conformance cases the grant is tested. `passport_oidc::verify_id_jag` runs the same checks, without spending the ID-JAG. Then:
+
+- **`access_denied`:** a client the issuer doesn't allow, or a user the resolver doesn't find.
+- **`invalid_target`:** a resource that isn't one of the resources. It's the ID-JAG's, which the request may repeat but not change, or else the request's, or else the default.
+- **`invalid_scope`:** a requested scope that isn't in the ID-JAG's, or isn't one Passport knows.
+- **Replay:** the `jti` is spent last, in the cache, until the ID-JAG expires, so a request refused for its scope or resource can be corrected and sent again. Use a shared cache store when more than one server runs.
+
+The token's `aud` is the resource, so Passport's guard accepts it only on that resource's routes. With `openid` in its scopes, an ID token comes with it. A refresh token is a random secret kept as its hash, which Passport's refresh token grant accepts, since the refresh tokens Passport seals itself need a key only Passport holds; the client needs the `refresh_token` grant type to use it. Issuers' metadata and keys are fetched over HTTPS from public addresses only, checked as each connection is made, without following redirects.
+
+The authorization server metadata, at `/.well-known/oauth-authorization-server` and in discovery, then lists the grant type and `authorization_grant_profiles_supported`.
 
 ## Logout
 
@@ -240,7 +310,7 @@ assert_eq!(claims["email"], "taylor@example.com");
 cargo test --all-features
 ```
 
-The tests use SQLite in memory, and a local HTTP server as a client's back-channel logout endpoint. To run them on PostgreSQL or MySQL, name a database in `OIDC_TEST_DATABASE_URL`, and each test borrows a copy beside it, which it creates and wipes:
+The tests use SQLite in memory, and local HTTP servers as a client's back-channel logout endpoint and an IdP's keys. The ID-JAG conformance cases in `tests/fixtures/id_jag_vectors.json` are openid-connect's, shared with the Go and Rust libraries. To run them on PostgreSQL or MySQL, name a database in `OIDC_TEST_DATABASE_URL`, and each test borrows a copy beside it, which it creates and wipes:
 
 ```shell
 OIDC_TEST_DATABASE_URL=postgres://postgres@127.0.0.1/passport_oidc cargo test --all-features

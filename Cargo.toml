@@ -3,7 +3,7 @@ name = "laravel-rust-passport-oidc"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "OpenID Connect for Laravel for Rust's Passport: ID tokens, claims, discovery, JWKS, userinfo, RP-initiated logout, and back-channel logout."
+description = "OpenID Connect for Laravel for Rust's Passport: ID tokens, claims, discovery, JWKS, userinfo, RP-initiated logout, back-channel logout, and ID-JAGs."
 license = "MIT"
 readme = "README.md"
 keywords = ["laravel", "openid-connect", "oidc", "passport", "oauth2"]
@@ -30,16 +30,21 @@ laravel-rust = { version = "0.1.4", default-features = false, features = ["datab
 laravel-rust-passport = { version = "0.3.1", git = "https://github.com/reusserdesign/laravel-rust-passport", tag = "v0.3.1", default-features = false }
 base64 = "0.23"
 getrandom = "0.4"
+# Verifying ID-JAGs, which trusted issuers may sign with RSA or ECDSA keys.
+p256 = { version = "0.14", features = ["ecdsa"] }
+p384 = { version = "0.14", features = ["ecdsa"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 subtle = "2.6"
+# Resolving trusted issuers' hosts to check they're public.
+tokio = { version = "1", features = ["net", "sync"] }
 tracing = "0.1"
 url = "2"
 
 [dev-dependencies]
 laravel-rust-passport-oidc = { path = ".", features = ["testing"] }
-rsa = { version = "0.10", features = ["pkcs1v15"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 
 # Generating an RSA key is slow without optimizations, and tests sign tokens with one.

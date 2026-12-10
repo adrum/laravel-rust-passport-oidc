@@ -1,7 +1,8 @@
 //! OpenID Connect for [Passport](https://crates.io/crates/laravel-rust-passport), as
 //! `ronvanderheijden/openid-connect` is for Laravel Passport: Passport's token endpoint answers
 //! grants with the `openid` scope with ID tokens, and the application serves discovery, a key
-//! set, userinfo, and, when turned on, RP-initiated and back-channel logout.
+//! set, userinfo, and, when turned on, RP-initiated and back-channel logout, and ID-JAGs: issuing
+//! them through a token exchange, and accepting them in the JWT bearer grant.
 //!
 //! Register [`OpenIdConnect`] in place of Passport's provider, and implement [`OpenIdUser`] for
 //! the user model as well as [`passport::OAuthUser`]:
@@ -53,8 +54,9 @@ pub use config::{
 pub use discovery::openid_configuration;
 pub use end_session::LogoutInput;
 pub use id_jag::{
-    ID_JAG_TYPE, IdJagDecision, IdJagGrant, IdJagIssued, IdJagPolicy, IdJagRequest, TOKEN_TYPE_ID_JAG,
-    TOKEN_TYPE_ID_TOKEN,
+    GRANT_PROFILE_ID_JAG, GRANT_TYPE_JWT_BEARER, ID_JAG_TYPE, IdJag, IdJagDecision, IdJagError, IdJagGrant,
+    IdJagIssued, IdJagPolicy, IdJagRequest, IdJagSubject, JwtBearerConfig, JwtBearerIdJagConfig, SubjectResolver,
+    TOKEN_TYPE_ID_JAG, TOKEN_TYPE_ID_TOKEN, TrustedIssuer, verify_id_jag,
 };
 pub use id_token::OPENID;
 pub use issuer::issuer;

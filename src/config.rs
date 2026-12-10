@@ -14,13 +14,17 @@
 //!
 //! # Issuing ID-JAGs through a token exchange. Off unless set, and needs a policy.
 //! OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED=false
+//!
+//! # Accepting ID-JAGs in the JWT bearer grant. Off unless set, and needs a subject resolver,
+//! # resources, and trusted issuers: see `JwtBearerIdJagConfig`.
+//! OIDC_JWT_BEARER_ID_JAG_ENABLED=false
 //! ```
 
 use laravel::config::Env;
 use laravel::time::SignedDuration;
 
 use crate::claims::ClaimSet;
-use crate::id_jag::IdJagPolicy;
+use crate::id_jag::{IdJagPolicy, JwtBearerConfig, JwtBearerIdJagConfig};
 
 /// OpenID Connect's settings.
 #[derive(Clone, Debug)]
@@ -49,6 +53,9 @@ pub struct OidcConfig {
     /// The token exchange grant ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)) at
     /// `/oauth/token`.
     pub token_exchange: TokenExchangeConfig,
+    /// The JWT bearer grant ([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)) at
+    /// `/oauth/token`.
+    pub jwt_bearer: JwtBearerConfig,
 }
 
 /// The token exchange grant ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)).
@@ -200,11 +207,15 @@ impl OidcConfig {
                         .unwrap_or(true),
                 },
             },
+            jwt_bearer: JwtBearerConfig {
+                id_jag: JwtBearerIdJagConfig::from_env(env),
+            },
         }
     }
 
     /// A setting that can't work, which stops the application from booting.
     pub(crate) fn check(&self) -> Result<(), String> {
+        self.jwt_bearer.id_jag.check()?;
         let id_jag = &self.token_exchange.id_jag;
         if id_jag.enabled {
             if id_jag.policy.is_none() {

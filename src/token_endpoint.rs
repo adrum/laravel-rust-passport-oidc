@@ -1,4 +1,5 @@
-//! The ID-JAG grants at Passport's token endpoint. Passport has no way to add grant types, so
+//! The ID-JAG grants at Passport's token endpoint: the token exchange that issues them and the JWT
+//! bearer grant that accepts them. Passport has no way to add grant types, so
 //! global middleware answers `POST /oauth/token` for the token exchange and JWT bearer grant
 //! types while they're on, and passes every other request on to Passport, which keeps answering
 //! every other grant type. It also answers Passport's authorization server metadata, so the
@@ -121,6 +122,9 @@ impl<U: OpenIdUser> Middleware for TokenEndpoint<U> {
                 Some(GRANT_TYPE_TOKEN_EXCHANGE) if settings.token_exchange.id_jag.enabled => {
                     crate::id_jag::exchange::<U>(&request, &form).await?
                 }
+                Some(crate::id_jag::GRANT_TYPE_JWT_BEARER) if settings.jwt_bearer.id_jag.enabled => {
+                    crate::id_jag::bearer::<U>(&request, &form).await?
+                }
                 _ => return Ok(next.run(request).await),
             };
             return Ok(match answer {
@@ -159,6 +163,13 @@ pub fn authorization_server_metadata() -> Value {
         // So clients can tell this provider issues ID-JAGs
         // (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
         metadata["identity_chaining_requested_token_types_supported"] = json!([crate::id_jag::TOKEN_TYPE_ID_JAG]);
+    }
+    if settings.jwt_bearer.id_jag.enabled {
+        if let Some(grants) = metadata["grant_types_supported"].as_array_mut() {
+            grants.push(json!(crate::id_jag::GRANT_TYPE_JWT_BEARER));
+        }
+        // Advertising the profile requires listing the grant type too (§7.2).
+        metadata["authorization_grant_profiles_supported"] = json!([crate::id_jag::GRANT_PROFILE_ID_JAG]);
     }
     metadata
 }

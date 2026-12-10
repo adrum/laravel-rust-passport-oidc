@@ -274,7 +274,7 @@ pub(crate) fn deliverable(uri: &str, allow_private: bool) -> bool {
     !addresses.is_empty() && addresses.iter().all(|address| public(*address))
 }
 
-fn public(address: IpAddr) -> bool {
+pub(crate) fn public(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(ip) => public_v4(ip),
         IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
