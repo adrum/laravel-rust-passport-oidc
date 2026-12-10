@@ -54,6 +54,8 @@ fn claims_supported() -> Vec<String> {
         "nonce",
         "azp",
         "at_hash",
+        "amr",
+        "acr",
     ]
     .map(str::to_owned)
     .to_vec();

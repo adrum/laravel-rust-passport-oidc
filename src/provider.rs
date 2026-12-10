@@ -10,6 +10,7 @@ use crate::config::OidcConfig;
 use crate::console::PruneSessionClients;
 use crate::id_jag::IdJagKeys;
 use crate::id_token::{IdTokens, OPENID};
+use crate::reauth::Reauthenticate;
 use crate::token_endpoint::TokenEndpoint;
 use crate::{OpenIdUser, discovery, end_session, userinfo};
 
@@ -23,7 +24,8 @@ use crate::{OpenIdUser, discovery, end_session, userinfo};
 /// ```
 ///
 /// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, the
-/// migrations, the `oidc:prune-session-clients` command, and the routes:
+/// migrations, the `oidc:prune-session-clients` command, [`Reauthenticate`] to the `web` group,
+/// and the routes:
 ///
 /// | Route | Group | |
 /// | --- | --- | --- |
@@ -90,6 +92,10 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
 
         app.migrations().add(laravel::db::migrations!("database/migrations"));
         app.commands().add::<PruneSessionClients>();
+        // After the session starts, which the web group does first.
+        app.middleware().web(|web| {
+            web.append(Reauthenticate::<U>::new());
+        });
         if settings.jwt_bearer.id_jag.enabled {
             app.singleton(async |_| Ok(IdJagKeys::default()));
         }

@@ -24,8 +24,8 @@
 //!
 //! ID tokens are RS256 JWTs signed with Passport's key, named by its JWK thumbprint. They carry
 //! `iss`, `sub`, `aud`, `azp`, `iat`, `exp`, `at_hash`, and, from the authorization code grant,
-//! `auth_time`, the client's `nonce`, and, with back-channel logout, the session's `sid`, as well
-//! as the claims the token's scopes release.
+//! `auth_time`, `amr` and `acr` when the login recorded them, the client's `nonce`, and, with
+//! back-channel logout, the session's `sid`, as well as the claims the token's scopes release.
 
 mod backchannel;
 mod claims;
@@ -39,6 +39,7 @@ mod id_token;
 mod issuer;
 pub mod jwt;
 mod provider;
+mod reauth;
 mod session;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -61,7 +62,8 @@ pub use id_jag::{
 pub use id_token::OPENID;
 pub use issuer::issuer;
 pub use provider::OpenIdConnect;
-pub use session::{existing_session_id, record_login, session_id};
+pub use reauth::Reauthenticate;
+pub use session::{existing_session_id, record_login, record_login_with, requested_acr, session_id};
 pub use token_endpoint::{GRANT_TYPE_TOKEN_EXCHANGE, authorization_server_metadata};
 pub use user::OpenIdUser;
 

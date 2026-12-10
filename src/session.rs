@@ -1,13 +1,17 @@
-//! What the OP session holds for OpenID Connect: its `sid`, and when its user signed in.
+//! What the OP session holds for OpenID Connect: its `sid`, and when and how its user signed in.
 
 use laravel::session::Session;
 use serde::{Deserialize, Serialize};
 
 /// Where the session keeps its `sid`.
-const SID: &str = "oidc.sid";
+pub(crate) const SID: &str = "oidc.sid";
 
-/// Where the session keeps when its user signed in.
-const AUTH_TIME: &str = "oidc.auth_time";
+/// Where the session keeps when and how its user signed in.
+pub(crate) const AUTH_TIME: &str = "oidc.auth_time";
+
+/// Where the session keeps the `acr_values` of the authorization request that sent the user to
+/// sign in again, for [`requested_acr`].
+pub(crate) const REQUESTED_ACR: &str = "oidc.requested_acr";
 
 /// The `sid` of the session, made the first time it's asked for.
 ///
@@ -31,10 +35,18 @@ pub fn existing_session_id(session: &Session) -> Option<String> {
     session.get::<String>(SID).filter(|sid| !sid.is_empty())
 }
 
-#[derive(Serialize, Deserialize)]
-struct SignedIn {
-    user_id: i64,
-    at: i64,
+/// When and how a session's user signed in.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct SignedIn {
+    pub user_id: i64,
+    /// When, in seconds since the epoch.
+    pub at: i64,
+    /// The methods they signed in with, for `amr`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amr: Vec<String>,
+    /// The assurance level the sign-in reached, for `acr`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acr: Option<String>,
 }
 
 /// Record that `user_id` signed in now, for ID tokens' `auth_time`. Call it from the
@@ -46,24 +58,55 @@ struct SignedIn {
 /// ```
 ///
 /// Without it, `auth_time` is when the authorization endpoint first saw the user signed in to
-/// this session, which is later than when they signed in.
+/// this session, which is later than when they signed in. [`record_login_with`] records how they
+/// signed in too.
 pub fn record_login(session: &Session, user_id: i64) {
+    record_login_with(session, user_id, None, &[]);
+}
+
+/// Record that `user_id` signed in now, for ID tokens' `auth_time`, with the methods they used,
+/// for `amr` ([RFC 8176](https://www.rfc-editor.org/rfc/rfc8176) names them, such as `pwd`,
+/// `otp`, `mfa`, and `hwk`), and the assurance level the sign-in reached, if any, for `acr`, such
+/// as one a relying party's `acr_values` asks for:
+///
+/// ```ignore
+/// auth.attempt(&form.email, &form.password).await?;
+/// passport_oidc::record_login_with(request.session()?, user.id, Some("urn:example:mfa"), &["pwd", "otp", "mfa"]);
+/// ```
+pub fn record_login_with(session: &Session, user_id: i64, acr: Option<&str>, amr: &[&str]) {
     session.put(
         AUTH_TIME,
         SignedIn {
             user_id,
             at: laravel::now().timestamp().as_second(),
+            amr: amr.iter().map(|method| (*method).to_owned()).collect(),
+            acr: acr.filter(|acr| !acr.is_empty()).map(str::to_owned),
         },
     );
+    session.forget(REQUESTED_ACR);
 }
 
-/// When `user_id` signed in to this session, in seconds since the epoch.
-pub(crate) fn auth_time(session: &Session, user_id: i64) -> i64 {
+/// When and how `user_id` signed in to this session. Without a record, it's now, as far as this
+/// server can tell, which it records.
+pub(crate) fn signed_in(session: &Session, user_id: i64) -> SignedIn {
     match session.get::<SignedIn>(AUTH_TIME) {
-        Some(signed_in) if signed_in.user_id == user_id => signed_in.at,
+        Some(signed_in) if signed_in.user_id == user_id => signed_in,
         _ => {
             record_login(session, user_id);
-            laravel::now().timestamp().as_second()
+            SignedIn {
+                user_id,
+                at: laravel::now().timestamp().as_second(),
+                amr: Vec::new(),
+                acr: None,
+            }
         }
     }
+}
+
+/// The `acr_values` of the authorization request that sent the user to sign in again, for the
+/// login page to ask for a stronger sign-in, such as a second factor. Empty once they sign in
+/// with [`record_login_with`], or when no request asked.
+#[must_use]
+pub fn requested_acr(session: &Session) -> Vec<String> {
+    session.get::<Vec<String>>(REQUESTED_ACR).unwrap_or_default()
 }

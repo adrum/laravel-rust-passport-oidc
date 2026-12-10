@@ -148,6 +148,25 @@ async fn an_id_token_is_exchanged_for_an_id_jag() {
 }
 
 #[tokio::test]
+async fn an_id_jag_carries_how_the_user_signed_in() {
+    let app = issuing_app(policy());
+    let taylor = taylor(&app).await;
+    let hub = hub(&app, false).await;
+    let browser = sign_in_with(&app, &taylor, None, Some("urn:example:mfa"), &["pwd", "otp"]).await;
+    let (code, _) = authorize(&app, &browser, &hub.0, "openid", None).await;
+    let tokens = exchange(&app, &hub.0, &hub.1, &code).await.json();
+
+    let answer = exchange_id_token(&app, &hub, exchange_form(tokens["id_token"].as_str().unwrap(), &[]))
+        .await
+        .json();
+
+    let claims = id_jag_claims(&app, answer["access_token"].as_str().unwrap()).await;
+    assert!(claims["auth_time"].is_i64());
+    assert_eq!(claims["amr"], json!(["pwd", "otp"]));
+    assert_eq!(claims["acr"], "urn:example:mfa");
+}
+
+#[tokio::test]
 async fn discovery_names_the_token_exchange() {
     let app = issuing_app(policy());
 

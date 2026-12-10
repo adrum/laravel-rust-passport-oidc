@@ -118,6 +118,42 @@ async fn me(request: laravel::http::Request) -> laravel::Result<laravel::http::J
     Ok(laravel::http::Json(json!({ "id": user.id, "email": user.email })))
 }
 
+/// How a test login says the user signed in: the methods, separated by commas, and the `acr`.
+#[laravel::input]
+#[derive(Default)]
+struct SignInWith {
+    amr: Option<String>,
+    acr: Option<String>,
+}
+
+/// Sign in and record how, as a login page with a second factor does.
+async fn log_in_with(
+    auth: Auth<User>,
+    laravel::routing::Params(id): laravel::routing::Params<i64>,
+    request: laravel::http::Request,
+) -> laravel::Result<&'static str> {
+    let form: SignInWith = request.parse().unwrap_or_default();
+    let user = User::find(id).await?.expect("the user exists");
+    auth.login(&user).await?;
+    let amr = form.amr.unwrap_or_default();
+    let amr: Vec<&str> = amr.split(',').filter(|method| !method.is_empty()).collect();
+    passport_oidc::record_login_with(request.session()?, user.id, form.acr.as_deref(), &amr);
+    Ok("Signed in")
+}
+
+/// What the login page sees of the `acr_values` that sent the user there.
+async fn requested_acr(session: laravel::session::Session) -> laravel::http::Json<Vec<String>> {
+    laravel::http::Json(passport_oidc::requested_acr(&session))
+}
+
+/// Who's signed in.
+async fn whoami(auth: Auth<User>) -> laravel::Result<String> {
+    Ok(match auth.user().await? {
+        Some(user) => format!("Hello, {}", user.name),
+        None => "Hello, guest".to_owned(),
+    })
+}
+
 /// The application's own logout, which tells clients too.
 async fn log_out(auth: Auth<User>, session: laravel::session::Session) -> laravel::Result<&'static str> {
     passport_oidc::logout(&auth, &session).await?;
@@ -142,6 +178,17 @@ pub fn app_with_env(env: &[(&'static str, &'static str)]) -> Application {
 
 pub fn app_with(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> Application {
     configure(edit).create()
+}
+
+/// An application whose `web` group lacks `Reauthenticate`.
+pub fn app_without_reauthenticate() -> Application {
+    configure(|_| {})
+        .with_middleware(|middleware, _| {
+            middleware.web(|web| {
+                web.remove::<passport_oidc::Reauthenticate<User>>();
+            });
+        })
+        .create()
 }
 
 fn configure(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> laravel::foundation::ApplicationBuilder {
@@ -187,6 +234,9 @@ fn configure(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> larav
                 route.get("/login", login);
                 route.post("/test/login/{id}", log_in_as);
                 route.post("/test/recorded-login/{id}", log_in_and_record);
+                route.post("/test/login-with/{id}", log_in_with);
+                route.get("/test/requested-acr", requested_acr);
+                route.get("/test/whoami", whoami);
                 route.post("/test/logout", log_out);
             });
         })
@@ -313,6 +363,26 @@ pub fn redirect_param(response: &TestResponse, name: &str) -> Option<String> {
 /// carry the session.
 pub async fn sign_in(app: &Application, user: &User) -> TestResponse {
     let response = app.post(format!("/test/login/{}", user.id)).await;
+    response.assert_ok();
+    response
+}
+
+/// Sign `user` in with the methods `amr` and the `acr`, carrying on the session of `browser`, if
+/// any, returning the response whose cookies carry it.
+pub async fn sign_in_with(
+    app: &Application,
+    user: &User,
+    browser: Option<&TestResponse>,
+    acr: Option<&str>,
+    amr: &[&str],
+) -> TestResponse {
+    let mut request = app
+        .post(format!("/test/login-with/{}", user.id))
+        .form(json!({ "amr": amr.join(","), "acr": acr.unwrap_or_default() }));
+    if let Some(browser) = browser {
+        request = request.with_cookies_from(browser);
+    }
+    let response = request.await;
     response.assert_ok();
     response
 }

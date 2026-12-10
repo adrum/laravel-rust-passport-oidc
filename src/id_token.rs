@@ -1,7 +1,7 @@
 //! ID tokens: Passport's token endpoint answers a grant with the `openid` scope with an
 //! `id_token` beside the access token, for the authorization code, refresh token, device code,
 //! and password grants. The authorization code carries what only the authorization request
-//! knows: the client's `nonce`, the session's `sid`, and when the user signed in.
+//! knows: the client's `nonce`, the session's `sid`, and when and how the user signed in.
 
 use std::marker::PhantomData;
 
@@ -30,16 +30,32 @@ impl<U: OpenIdUser> Extension for IdTokens<U> {
             if !authorization.scopes.iter().any(|scope| scope == OPENID) {
                 return Ok(fields);
             }
+            // Answered without them, a request asking for a fresh or strong sign-in would get an
+            // ID token for whatever sign-in the user had.
+            if (authorization.param("max_age").is_some() || authorization.param("acr_values").is_some())
+                && authorization
+                    .request
+                    .extension::<crate::reauth::Reauthenticating>()
+                    .is_none()
+            {
+                return Err(laravel::Error::msg(
+                    "An authorization request asked for max_age or acr_values, which need the Reauthenticate middleware in the web group.",
+                ));
+            }
             if let Some(nonce) = authorization.param("nonce") {
                 fields.insert("nonce".to_owned(), json!(nonce));
             }
             // This is the only request with the user's session: the token request comes from the
             // client, without one, so what the ID token says about the session is caught here.
             if let Ok(session) = authorization.request.session() {
-                fields.insert(
-                    "auth_time".to_owned(),
-                    json!(crate::session::auth_time(session, authorization.user_id)),
-                );
+                let signed_in = crate::session::signed_in(session, authorization.user_id);
+                fields.insert("auth_time".to_owned(), json!(signed_in.at));
+                if !signed_in.amr.is_empty() {
+                    fields.insert("amr".to_owned(), json!(signed_in.amr));
+                }
+                if let Some(acr) = signed_in.acr {
+                    fields.insert("acr".to_owned(), json!(acr));
+                }
                 // Only with back-channel logout, which is what a `sid` is for.
                 if config().backchannel_logout.enabled {
                     fields.insert("sid".to_owned(), json!(crate::session::session_id(session)));
@@ -90,7 +106,7 @@ async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_
     ] {
         claims.insert(name.to_owned(), value);
     }
-    for name in ["nonce", "auth_time"] {
+    for name in ["nonce", "auth_time", "amr", "acr"] {
         match issued.authorization.get(name) {
             Some(value) if !value.is_null() => {
                 claims.insert(name.to_owned(), value.clone());

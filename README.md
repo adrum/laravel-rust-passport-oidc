@@ -2,7 +2,7 @@
 
 [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html) for [Passport for Laravel for Rust](https://github.com/reusserdesign/laravel-rust-passport), after [ronvanderheijden/openid-connect](https://github.com/ronvanderheijden/openid-connect) for Laravel Passport: ID tokens from the token endpoint, claims released scope by scope, discovery, a JSON Web Key Set, userinfo, RP-initiated logout, back-channel logout, and ID-JAGs, both issuing them through a token exchange and accepting them in the JWT bearer grant.
 
-ID tokens are RS256 JWTs signed with Passport's key and named by its JWK thumbprint ([RFC 7638](https://datatracker.ietf.org/doc/html/rfc7638)). The authorization code, refresh token, device code, and password grants answer a request with the `openid` scope with an `id_token` beside the access token, carrying `iss`, `sub`, `aud`, `azp`, `iat`, `exp`, and `at_hash`, and from the authorization code grant, `auth_time`, the client's `nonce`, and, with back-channel logout, the session's `sid`.
+ID tokens are RS256 JWTs signed with Passport's key and named by its JWK thumbprint ([RFC 7638](https://datatracker.ietf.org/doc/html/rfc7638)). The authorization code, refresh token, device code, and password grants answer a request with the `openid` scope with an `id_token` beside the access token, carrying `iss`, `sub`, `aud`, `azp`, `iat`, `exp`, and `at_hash`, and from the authorization code grant, `auth_time`, `amr` and `acr` when the login records them, the client's `nonce`, and, with back-channel logout, the session's `sid`. Authorization requests' `max_age` and `acr_values` are honored.
 
 ## Install
 
@@ -82,7 +82,7 @@ Each scope releases the claims OpenID Connect gives it, from those `OpenIdUser::
 | `address` | `address`, a JSON object |
 | `phone` | `phone_number`, `phone_number_verified` |
 
-Return every claim the user has; each client sees only those its scopes release. A user's claims can't replace `sub`, `iss`, or the others the server sets.
+Return every claim the user has; each client sees only those its scopes release. A user's claims can't replace `sub`, `iss`, `auth_time`, `amr`, `acr`, or the others the server sets.
 
 Add scopes of your own with a `ClaimSet`, registering the scope with Passport too, or the application won't boot:
 
@@ -105,13 +105,24 @@ config.section_mut::<passport_oidc::OidcConfig>().claim_sets.push(
 );
 ```
 
-`auth_time` is when the user signed in. Record it in the application's login, after the user signs in:
+`auth_time` is when the user signed in. Record it in the application's login, after the user signs in, with how they signed in, for `amr` and `acr`. The methods are [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176)'s, such as `pwd`, `otp`, `mfa`, and `hwk`, and the `acr` is the assurance level the sign-in reached, if the application names one:
 
 ```rust
-passport_oidc::record_login(&session, user.id);
+passport_oidc::record_login_with(&session, user.id, None, &["pwd"]);
+passport_oidc::record_login_with(&session, user.id, Some("urn:example:mfa"), &["pwd", "otp", "mfa"]);
 ```
 
-Without it, `auth_time` is when the authorization endpoint first saw the user signed in to the session.
+`passport_oidc::record_login(&session, user.id)` records the time alone. Without either, `auth_time` is when the authorization endpoint first saw the user signed in to the session, and ID tokens have no `amr` or `acr`.
+
+### Signing in again
+
+An authorization request may ask for a recent sign-in with `max_age`, in seconds, or for a particular assurance level with `acr_values`. A signed-in user who authenticated longer ago than `max_age`, or whose `acr` isn't one `acr_values` names, is signed out and sent to the login page, which returns them to the request once they sign in, as Passport does for `prompt=login`. Their session's `sid` carries over, so relying parties aren't sent logout tokens; someone else signing in there gets a new one.
+
+`acr_values` only asks, so the user is sent to sign in once: whatever `acr` they sign in with then goes in the ID token, and the relying party decides whether it's enough. The login page can read `passport_oidc::requested_acr(&session)` to ask for a stronger sign-in, such as a second factor, and record what it got with `record_login_with`. A login page that doesn't record the sign-in still counts as the new sign-in.
+
+With `prompt=none`, a user whose sign-in is older than `max_age` is sent back to the client with `login_required`, since they can't be asked to sign in.
+
+`OpenIdConnect` adds the `Reauthenticate` middleware that does this to the `web` group itself, after the session starts. An authorization request with `max_age` or `acr_values` fails while it's removed, rather than being answered without them.
 
 ## Endpoints
 
@@ -323,13 +334,14 @@ The same features, as Passport for Rust has them:
 - One provider, `OpenIdConnect`, in place of Passport's, as the PHP package's `PassportServiceProvider` replaces Laravel Passport's. ID tokens, the `nonce`, and `sid` go through Passport's extension hooks rather than replacing its response type and auth code grant.
 - Claims come from `OpenIdUser::claims` on the user model, rather than an identity entity and repository. Claim sets and the protected standard scopes are the same.
 - ID tokens are always RS256 with Passport's RSA key; the PHP package's configurable signer, such as HMAC, isn't offered.
-- Beyond the PHP package: a userinfo endpoint (PHP leaves it to the application), `at_hash`, `auth_time`, and `azp` in ID tokens, and discovery's `claims_supported`.
+- Beyond the PHP package: a userinfo endpoint (PHP leaves it to the application), `at_hash`, `auth_time`, `amr`, `acr`, and `azp` in ID tokens, `max_age` and `acr_values`, and discovery's `claims_supported`.
+- `amr` and `acr` travel in the authorization code with `nonce` and `auth_time`, so they need no table. Passport's device flow carries nothing for extensions, so a device's ID token has no `auth_time`, `amr`, or `acr`.
 - The key set at `/oauth/jwks` names Passport's key by its thumbprint, as the PHP package's does, and also by Passport's own `kid`, so one key set checks access tokens too.
 - Logout registration lives in columns this package's migrations add to `oauth_clients`, where the PHP package leaves adding them to the application. Existing PHP columns are kept.
 - The confirmation page is an Inertia page rather than a Blade view, and RP-initiated logout is configured through the environment rather than `config/openid.php`. The issuer is Passport's, one value everywhere, as the PHP package's `Issuer` resolves it.
 - Back-channel logout is the same: the session-client table, `sid` only when it's on, logout tokens on the queue with the same retries and token lifetime, the same checks on logout URIs, and pruning, scheduled here.
 
-Not supported, as in the PHP package: hybrid and implicit `id_token` response types, `prompt=select_account`, `max_age` enforcement, the `claims` and `request` parameters, front-channel logout, and encrypted ID tokens.
+Not supported, as in the PHP package: hybrid and implicit `id_token` response types, `prompt=select_account`, the `claims` and `request` parameters, front-channel logout, and encrypted ID tokens.
 
 ## License
 
