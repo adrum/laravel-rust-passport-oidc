@@ -63,6 +63,10 @@ laravel migrate
 | `OIDC_BACKCHANNEL_LOGOUT_TIMEOUT` | `5` | Seconds to wait on a client |
 | `OIDC_BACKCHANNEL_LOGOUT_TOKEN_TTL` | `120` | Seconds a logout token lasts, longer than the retries take |
 | `OIDC_BACKCHANNEL_LOGOUT_ALLOW_PRIVATE_HOSTS` | `false` | Allow `http` and private addresses, for local development only |
+| `OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED` | `false` | [Issue ID-JAGs](#issuing-id-jags), with a policy |
+| `OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL` | `300` | Seconds an ID-JAG lasts at most |
+| `OIDC_TOKEN_EXCHANGE_ID_JAG_LEEWAY` | `60` | Seconds of clock drift allowed on the ID token's `exp` |
+| `OIDC_TOKEN_EXCHANGE_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT` | `true` | Refuse clients without a secret |
 
 Change anything else in `with_config`, through `OidcConfig` and Passport's `PassportConfig`.
 
@@ -118,6 +122,58 @@ Without it, `auth_time` is when the authorization endpoint first saw the user si
 | `GET`, `POST /oauth/logout` | `web`, without the CSRF check | [RP-initiated logout](#logout), with `OIDC_END_SESSION` |
 
 Passport's own routes, such as `/oauth/authorize` and `/oauth/token`, stay as they are. Allow the new paths in the application's CORS settings with Passport's.
+
+While ID-JAGs are issued, global middleware answers `POST /oauth/token` for their grant type ahead of Passport, which answers every other grant type, and serves Passport's `/.well-known/oauth-authorization-server` with the grant added.
+
+## Issuing ID-JAGs
+
+A client can exchange an ID token this provider issued it for an Identity Assertion JWT Authorization Grant (ID-JAG, [draft-ietf-oauth-identity-assertion-authz-grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)) addressed to another authorization server that trusts this one, through a token exchange ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)). It presents the ID-JAG there for an access token for the same user, who doesn't sign in again, as an enterprise IdP does for MCP's enterprise-managed authorization:
+
+```
+POST /oauth/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&requested_token_type=urn:ietf:params:oauth:token-type:id-jag
+&subject_token=<id_token>
+&subject_token_type=urn:ietf:params:oauth:token-type:id_token
+&audience=<the other authorization server's issuer>
+&resource=<optional>
+&scope=<scopes at that server>
+```
+
+Turn it on with `OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED=true` and a policy, which decides each exchange, or the application won't boot:
+
+```rust
+.with_config(|config, _| {
+    config.section_mut::<passport_oidc::OidcConfig>().token_exchange.id_jag.policy =
+        Some(passport_oidc::IdJagPolicy::new(|request| async move {
+            if request.audience != "https://tools.example.com" {
+                return Ok(passport_oidc::IdJagDecision::deny("invalid_target", None));
+            }
+            let user = request.user::<User>().expect("the application's user");
+            Ok(passport_oidc::IdJagDecision::allow(
+                "client-id-at-tools",
+                request.scopes.clone(),
+                Some(laravel::time::SignedDuration::from_mins(5)),
+                passport_oidc::Claims::new()
+                    .with("email", &user.email)
+                    .with("email_verified", user.email_verified_at.is_some()),
+            ))
+        }));
+})
+```
+
+A policy may narrow the scopes asked for, but not widen them, and refuse with `invalid_target`, `invalid_scope`, `invalid_grant`, or `unauthorized_client`. Its extra claims can't replace the ones the grant sets. Send `email_verified` as a boolean, since receivers match users by email only when it's `true`.
+
+Before asking the policy, the grant checks that:
+
+- the client authenticated, as at Passport's grants, and holds `urn:ietf:params:oauth:grant-type:token-exchange` among its grant types
+- the client is confidential, unless `OIDC_TOKEN_EXCHANGE_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT=false`
+- the ID token is one this provider signed, with its issuer, issued to that client (its `aud` and `azp`, which an access token lacks), and unexpired, give or take `OIDC_TOKEN_EXCHANGE_ID_JAG_LEEWAY` seconds
+- the user can still be found, and may still connect the client, by `OAuthUser::may_connect`
+
+The ID-JAG is signed with the key and `kid` that sign ID tokens, with the header `typ` `oauth-id-jag+jwt`, and carries `iss`, `sub`, `aud`, `client_id` (the client's ID at the other server), `jti`, `iat`, `exp`, `resource` and `scope` when set, and `auth_time`, `amr`, and `acr` copied from the ID token. It lasts as long as the policy says, at most `OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL` seconds. The answer is `access_token`, `issued_token_type`, `token_type` `N_A`, and `expires_in`, with `scope` when it differs from what was asked, and `Cache-Control: no-store`. Nothing is stored: `IdJagIssued` is dispatched for each one, for an audit log.
+
+Discovery and the authorization server metadata then list the grant type in `grant_types_supported`, and `identity_chaining_requested_token_types_supported`.
 
 ## Logout
 

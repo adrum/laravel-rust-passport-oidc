@@ -1,7 +1,7 @@
 //! Discovery: the OpenID Provider metadata
 //! ([OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html)),
-//! Passport's authorization server metadata with OpenID Connect's added, and the key set ID
-//! tokens are checked with.
+//! Passport's authorization server metadata with OpenID Connect's added, and the ID-JAG grants
+//! that are on, and the key set ID tokens are checked with.
 
 use laravel::container::Inject;
 use laravel::http::Json;
@@ -15,7 +15,7 @@ use crate::config::config;
 pub fn openid_configuration() -> Value {
     let settings = config();
     let url = |path: &str| laravel::url::to(path);
-    let mut metadata = passport::authorization_server_metadata();
+    let mut metadata = crate::authorization_server_metadata();
 
     metadata["issuer"] = json!(crate::issuer());
     if settings.jwks {

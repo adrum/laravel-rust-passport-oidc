@@ -48,7 +48,15 @@ impl OAuthUser for User {
     async fn find_for_passport(username: &str) -> laravel::Result<Option<Self>> {
         Self::query().filter(Self::email.eq(username)).first().await
     }
+
+    /// A blocked user may connect nothing.
+    fn may_connect(&self, _client: &passport::Client) -> bool {
+        self.email != BLOCKED
+    }
 }
+
+/// The email of a user who may connect no client.
+pub const BLOCKED: &str = "blocked@example.com";
 
 impl OpenIdUser for User {
     async fn claims(&self) -> laravel::Result<Claims> {
@@ -201,6 +209,38 @@ pub async fn client(app: &Application, name: &str) -> (String, String) {
     (
         new.client.id.to_string(),
         new.plain_secret.expect("a confidential client has a secret"),
+    )
+}
+
+/// Make a client that skips consent, holds `grants`, and is confidential unless `public`,
+/// returning its ID and its secret, which is empty for a public client.
+pub async fn grant_client(app: &Application, name: &str, public: bool, grants: &[&str]) -> (String, String) {
+    let name = name.to_owned();
+    let new = app
+        .scope(async move || {
+            passport::clients::create_authorization_code_client(name, vec![REDIRECT_URI.to_owned()], !public, None)
+                .await
+        })
+        .await
+        .unwrap();
+    let grants: Vec<String> = grants.iter().map(|grant| (*grant).to_owned()).collect();
+    app.scope(async || {
+        laravel::model::update!(passport::Client::query().filter(passport::Client::id.eq(new.client.id)) {
+            skips_consent: true,
+            grant_types: passport::models::JsonText(grants),
+        })
+        .await
+    })
+    .await
+    .unwrap();
+    (new.client.id.to_string(), new.plain_secret.unwrap_or_default())
+}
+
+/// HTTP Basic credentials for a client.
+pub fn basic(client: &(String, String)) -> String {
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", client.0, client.1))
     )
 }
 

@@ -33,6 +33,7 @@ mod config;
 mod console;
 mod discovery;
 mod end_session;
+mod id_jag;
 mod id_token;
 mod issuer;
 pub mod jwt;
@@ -40,18 +41,26 @@ mod provider;
 mod session;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod token_endpoint;
 mod user;
 mod userinfo;
 
 pub use backchannel::{LOGOUT_EVENT, SendLogoutToken, clients_for, logout_token, notify};
 pub use claims::{ClaimExtractor, ClaimSet, Claims, ProtectedScope, STANDARD_SCOPES};
-pub use config::{BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig};
+pub use config::{
+    BackchannelLogoutConfig, Confirm, EndSessionConfig, OidcConfig, TokenExchangeConfig, TokenExchangeIdJagConfig,
+};
 pub use discovery::openid_configuration;
 pub use end_session::LogoutInput;
+pub use id_jag::{
+    ID_JAG_TYPE, IdJagDecision, IdJagGrant, IdJagIssued, IdJagPolicy, IdJagRequest, TOKEN_TYPE_ID_JAG,
+    TOKEN_TYPE_ID_TOKEN,
+};
 pub use id_token::OPENID;
 pub use issuer::issuer;
 pub use provider::OpenIdConnect;
 pub use session::{existing_session_id, record_login, session_id};
+pub use token_endpoint::{GRANT_TYPE_TOKEN_EXCHANGE, authorization_server_metadata};
 pub use user::OpenIdUser;
 
 use laravel::auth::Auth;

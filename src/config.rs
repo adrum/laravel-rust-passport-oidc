@@ -11,12 +11,16 @@
 //!
 //! # Back-channel logout. Off unless set.
 //! OIDC_BACKCHANNEL_LOGOUT=false
+//!
+//! # Issuing ID-JAGs through a token exchange. Off unless set, and needs a policy.
+//! OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED=false
 //! ```
 
 use laravel::config::Env;
 use laravel::time::SignedDuration;
 
 use crate::claims::ClaimSet;
+use crate::id_jag::IdJagPolicy;
 
 /// OpenID Connect's settings.
 #[derive(Clone, Debug)]
@@ -42,6 +46,36 @@ pub struct OidcConfig {
     pub end_session: EndSessionConfig,
     /// Back-channel logout.
     pub backchannel_logout: BackchannelLogoutConfig,
+    /// The token exchange grant ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)) at
+    /// `/oauth/token`.
+    pub token_exchange: TokenExchangeConfig,
+}
+
+/// The token exchange grant ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)).
+#[derive(Clone, Debug)]
+pub struct TokenExchangeConfig {
+    /// Issuing ID-JAGs.
+    pub id_jag: TokenExchangeIdJagConfig,
+}
+
+/// Issuing Identity Assertion JWT Authorization Grants (ID-JAGs): a client exchanges an ID token
+/// this provider issued it for an assertion it presents to another authorization server, which
+/// trusts this provider, to get an access token there for the same user.
+#[derive(Clone, Debug)]
+pub struct TokenExchangeIdJagConfig {
+    /// Whether ID-JAGs are issued. Off unless `OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED` is set.
+    pub enabled: bool,
+    /// Decides each exchange. Required when enabled.
+    pub policy: Option<IdJagPolicy>,
+    /// The longest an ID-JAG may last, which a policy can shorten. Read from
+    /// `OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL`, in seconds, 300 unless set.
+    pub max_ttl: SignedDuration,
+    /// The clock drift allowed on the ID token's `exp`. Read from
+    /// `OIDC_TOKEN_EXCHANGE_ID_JAG_LEEWAY`, in seconds, 60 unless set.
+    pub leeway: SignedDuration,
+    /// Whether clients without a secret are refused. Read from
+    /// `OIDC_TOKEN_EXCHANGE_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT`, on unless set.
+    pub require_confidential_client: bool,
 }
 
 /// RP-initiated logout ([OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)).
@@ -151,7 +185,36 @@ impl OidcConfig {
                 ),
                 allow_private_hosts: env.get("OIDC_BACKCHANNEL_LOGOUT_ALLOW_PRIVATE_HOSTS").unwrap_or(false),
             },
+            token_exchange: TokenExchangeConfig {
+                id_jag: TokenExchangeIdJagConfig {
+                    enabled: env.get("OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED").unwrap_or(false),
+                    policy: None,
+                    max_ttl: SignedDuration::from_secs(
+                        env.get("OIDC_TOKEN_EXCHANGE_ID_JAG_MAX_TTL").unwrap_or(300_i64),
+                    ),
+                    leeway: SignedDuration::from_secs(
+                        env.get("OIDC_TOKEN_EXCHANGE_ID_JAG_LEEWAY").unwrap_or(60_i64).max(0),
+                    ),
+                    require_confidential_client: env
+                        .get("OIDC_TOKEN_EXCHANGE_ID_JAG_REQUIRE_CONFIDENTIAL_CLIENT")
+                        .unwrap_or(true),
+                },
+            },
         }
+    }
+
+    /// A setting that can't work, which stops the application from booting.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let id_jag = &self.token_exchange.id_jag;
+        if id_jag.enabled {
+            if id_jag.policy.is_none() {
+                return Err("Issuing ID-JAGs needs a policy in OidcConfig::token_exchange.id_jag.".to_owned());
+            }
+            if id_jag.max_ttl < SignedDuration::from_secs(1) {
+                return Err("The ID-JAG max TTL must be at least a second.".to_owned());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -193,6 +256,20 @@ mod tests {
         assert!(!config.backchannel_logout.enabled);
         assert!(!config.backchannel_logout.allow_private_hosts);
         assert!(config.discovery && config.jwks && config.userinfo);
+    }
+
+    #[test]
+    fn issuing_id_jags_needs_a_policy() {
+        let mut config = OidcConfig::from_env(&Env::from_iter([("OIDC_TOKEN_EXCHANGE_ID_JAG_ENABLED", "true")]));
+        assert!(config.check().unwrap_err().contains("policy"));
+        assert_eq!(config.token_exchange.id_jag.max_ttl, SignedDuration::from_secs(300));
+        assert_eq!(config.token_exchange.id_jag.leeway, SignedDuration::from_mins(1));
+        assert!(config.token_exchange.id_jag.require_confidential_client);
+
+        config.token_exchange.id_jag.policy = Some(IdJagPolicy::new(|_| async {
+            Ok(crate::IdJagDecision::deny("invalid_target", None))
+        }));
+        assert_eq!(config.check(), Ok(()));
     }
 
     #[test]

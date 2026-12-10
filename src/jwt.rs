@@ -60,9 +60,14 @@ pub fn at_hash(access_token: &str) -> String {
 
 /// A random identifier, such as a logout token's `jti`: 16 random bytes as hex.
 pub(crate) fn random_id() -> String {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("the operating system couldn't provide random bytes");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    random_hex(16)
+}
+
+/// `bytes` random bytes as hex, such as an ID-JAG's 40-character `jti`.
+pub(crate) fn random_hex(bytes: usize) -> String {
+    let mut buffer = vec![0u8; bytes];
+    getrandom::fill(&mut buffer).expect("the operating system couldn't provide random bytes");
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
