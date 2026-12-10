@@ -92,6 +92,14 @@ Add scopes of your own with a `ClaimSet`, registering the scope with Passport to
 
 The four standard scopes can't be redefined.
 
+A claim set for `openid` itself releases its claims with every ID token and userinfo answer, such as an ID of the user's other than `sub`:
+
+```rust
+config.section_mut::<passport_oidc::OidcConfig>().claim_sets.push(
+    passport_oidc::ClaimSet::new("openid", ["public_id"]),
+);
+```
+
 `auth_time` is when the user signed in. Record it in the application's login, after the user signs in:
 
 ```rust

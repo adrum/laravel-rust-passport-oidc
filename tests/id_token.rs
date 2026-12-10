@@ -131,6 +131,36 @@ async fn custom_claim_sets_release_custom_claims() {
 }
 
 #[tokio::test]
+async fn an_openid_claim_set_releases_to_every_id_token_and_userinfo() {
+    let app = app_with(|config| {
+        config
+            .section_mut::<OidcConfig>()
+            .claim_sets
+            .push(ClaimSet::new("openid", ["company_name", "sub"]));
+    });
+    let taylor = taylor(&app).await;
+    let client = client(&app, "Relying Party").await;
+
+    let (tokens, _) = connect(&app, &taylor, &client, "openid", None).await;
+
+    let claims = verified_claims(&app, tokens["id_token"].as_str().unwrap()).await;
+    assert_eq!(claims["company_name"], "Laravel");
+    assert_eq!(
+        claims["sub"],
+        taylor.id.to_string(),
+        "an openid claim set can't replace sub"
+    );
+    assert!(claims.get("email").is_none(), "openid alone releases no email");
+    let userinfo = app
+        .get("/oauth/userinfo")
+        .token(tokens["access_token"].as_str().unwrap())
+        .await;
+    userinfo.assert_ok();
+    assert_eq!(userinfo.json()["company_name"], "Laravel");
+    assert_eq!(userinfo.json()["sub"], taylor.id.to_string());
+}
+
+#[tokio::test]
 async fn claims_can_be_left_to_userinfo() {
     let app = app_with_env(&[("OIDC_ID_TOKEN_CLAIMS", "false"), ("OIDC_ID_TOKEN_MINUTES", "5")]);
     let taylor = taylor(&app).await;

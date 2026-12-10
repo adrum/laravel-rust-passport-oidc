@@ -28,7 +28,9 @@ pub struct OidcConfig {
     /// and clients read the rest from `/oauth/userinfo`. Read from `OIDC_ID_TOKEN_CLAIMS`.
     pub claims_in_id_token: bool,
     /// Scopes beyond `profile`, `email`, `address`, and `phone`, each releasing the claims it
-    /// names. Register each scope with Passport too, so clients may ask for it.
+    /// names. Register each scope with Passport too, so clients may ask for it. A claim set for
+    /// `openid` releases its claims with every ID token and userinfo answer, such as an ID of the
+    /// user's that isn't their `sub`.
     pub claim_sets: Vec<ClaimSet>,
     /// Whether `GET /.well-known/openid-configuration` is served. Read from `OIDC_DISCOVERY`.
     pub discovery: bool,

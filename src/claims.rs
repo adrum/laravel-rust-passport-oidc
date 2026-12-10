@@ -292,6 +292,16 @@ mod tests {
     }
 
     #[test]
+    fn an_openid_claim_set_releases_with_openid_alone() {
+        let extractor = ClaimExtractor::new([ClaimSet::new("openid", ["what_he_knows"])]).unwrap();
+
+        assert_eq!(
+            Value::Object(extractor.extract(&scopes(&["openid"]), &jon())),
+            json!({ "what_he_knows": "Nothing!" })
+        );
+    }
+
+    #[test]
     fn standard_scopes_cannot_be_redefined() {
         let error = ClaimExtractor::new([ClaimSet::new("email", ["password"])]).unwrap_err();
 
