@@ -119,6 +119,11 @@ impl<U: OpenIdUser> Middleware for Reauthenticate<U> {
         if !stale && !weak {
             return Ok(next.run(request).await);
         }
+        // Only a request from a live client to a redirect URI it registered may sign the user
+        // out, or any page could do it with a link. Passport refuses the others.
+        let Some((client, redirect)) = registered_redirect(&query).await? else {
+            return Ok(next.run(request).await);
+        };
         if query
             .get("prompt")
             .is_some_and(|prompt| prompt.split_whitespace().any(|value| value == "none"))
@@ -127,7 +132,7 @@ impl<U: OpenIdUser> Middleware for Reauthenticate<U> {
                 // `acr_values` only asks, and the user can't be asked to sign in.
                 return Ok(next.run(request).await);
             }
-            return login_required(&request, &query).await;
+            return login_required(&request, &query, &client, redirect);
         }
 
         // Signing out empties the session, so what OpenID Connect keeps there is put back: the
@@ -148,18 +153,31 @@ impl<U: OpenIdUser> Middleware for Reauthenticate<U> {
     }
 }
 
-/// Redirect to the client with `login_required`, to a redirect URI it registered.
-async fn login_required(request: &Request, query: &HashMap<String, String>) -> laravel::Result<Response> {
-    let refuse = || laravel::abort_with(400, "The user must sign in again.");
+/// The live client of the authorization request, and where its answer goes: the redirect URI it
+/// names, or the client's only one when it names none, if the client registered it.
+async fn registered_redirect(query: &HashMap<String, String>) -> laravel::Result<Option<(Client, url::Url)>> {
     let Some(client) = Client::find_active(query.get("client_id").map(String::as_str).unwrap_or_default()).await?
     else {
-        return Err(refuse());
+        return Ok(None);
     };
     let redirect = match query.get("redirect_uri").filter(|uri| !uri.is_empty()) {
         Some(uri) => uri.clone(),
         None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
-        None => return Err(refuse()),
+        None => return Ok(None),
     };
+    if !client.redirect_uris.contains(&redirect) {
+        return Ok(None);
+    }
+    Ok(url::Url::parse(&redirect).ok().map(|url| (client, url)))
+}
+
+/// Redirect to the client with `login_required`.
+fn login_required(
+    request: &Request,
+    query: &HashMap<String, String>,
+    client: &Client,
+    mut url: url::Url,
+) -> laravel::Result<Response> {
     // As Passport does, a registered client may redirect only to a page when anyone could have
     // registered a client that redirects anywhere.
     let anywhere = laravel::config()
@@ -168,12 +186,9 @@ async fn login_required(request: &Request, query: &HashMap<String, String>) -> l
         .redirect_domains
         .iter()
         .any(|domain| domain == "*");
-    if !client.redirect_uris.contains(&redirect) || (client.registered && anywhere) {
-        return Err(refuse());
+    if client.registered && anywhere {
+        return Err(laravel::abort_with(400, "The user must sign in again."));
     }
-    let Ok(mut url) = url::Url::parse(&redirect) else {
-        return Err(refuse());
-    };
     {
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("error", "login_required");

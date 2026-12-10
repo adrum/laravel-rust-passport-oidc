@@ -124,6 +124,8 @@ An authorization request may ask for a recent sign-in with `max_age`, in seconds
 
 With `prompt=none`, a user whose sign-in is older than `max_age` is sent back to the client with `login_required`, since they can't be asked to sign in. A sign-in this server didn't see, such as by a remember cookie, which starts a session without its record, never meets `max_age`.
 
+Only an authorization request from a live client, to a redirect URI it registered (or its only one when the request names none), signs the user out, so a link from any page can't. Passport refuses the others.
+
 `OpenIdConnect` adds the `Reauthenticate` middleware that does this to the `web` group itself, after the session starts. An authorization request with `max_age` or `acr_values` fails while it's removed, rather than being answered without them.
 
 ## Endpoints

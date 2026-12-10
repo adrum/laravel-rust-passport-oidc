@@ -236,3 +236,44 @@ async fn a_sign_in_the_provider_didnt_see_doesnt_meet_max_age() {
     let browser = sign_in_with(&app, &taylor, Some(&response), None, &["pwd"]).await;
     code_flow(&app, &browser, &client, &url).await;
 }
+
+#[tokio::test]
+async fn only_a_real_authorization_request_signs_the_user_out() {
+    let app = app();
+    let taylor = taylor(&app).await;
+    let client = client(&app, "Relying Party").await;
+    let mut browser = sign_in_with(&app, &taylor, None, None, &["pwd"]).await;
+    app.travel(1.hours());
+    let elsewhere = authorize_url(&client.0, "openid", None)
+        .replace(&encode(REDIRECT_URI), &encode("https://evil.example.com/callback"));
+
+    for (name, url) in [
+        (
+            "an unknown client",
+            with_params(
+                authorize_url("9f3c0000-0000-0000-0000-000000000000", "openid", None),
+                "max_age=0",
+            ),
+        ),
+        (
+            "a malformed client",
+            with_params(authorize_url("bogus", "openid", None), "max_age=0"),
+        ),
+        ("an unregistered redirect", with_params(elsewhere, "max_age=0")),
+        (
+            "an unknown client's acr",
+            with_params(authorize_url("bogus", "openid", None), "acr_values=urn%3Aexample%3Amfa"),
+        ),
+        (
+            "prompt=none, unknown client",
+            with_params(authorize_url("bogus", "openid", None), "max_age=0&prompt=none"),
+        ),
+    ] {
+        browser = app.get(url).with_cookies_from(&browser).await;
+        assert_eq!(
+            whoami(&app, &browser).await,
+            "Hello, Taylor Otwell",
+            "{name} signed the user out"
+        );
+    }
+}
