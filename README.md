@@ -335,6 +335,7 @@ The same features, as Passport for Rust has them:
 - Claims come from `OpenIdUser::claims` on the user model, rather than an identity entity and repository. Claim sets and the protected standard scopes are the same.
 - ID tokens are always RS256 with Passport's RSA key; the PHP package's configurable signer, such as HMAC, isn't offered.
 - Beyond the PHP package: a userinfo endpoint (PHP leaves it to the application), `at_hash`, `auth_time`, `amr`, `acr`, and `azp` in ID tokens, `max_age` and `acr_values`, and discovery's `claims_supported`.
+- ID-JAGs both ways, as openid-connect's `next` branch does: the token exchange that issues them, and the JWT bearer grant that accepts them.
 - `amr` and `acr` travel in the authorization code with `nonce` and `auth_time`, so they need no table. Passport's device flow carries nothing for extensions, so a device's ID token has no `auth_time`, `amr`, or `acr`.
 - The key set at `/oauth/jwks` names Passport's key by its thumbprint, as the PHP package's does, and also by Passport's own `kid`, so one key set checks access tokens too.
 - Logout registration lives in columns this package's migrations add to `oauth_clients`, where the PHP package leaves adding them to the application. Existing PHP columns are kept.
