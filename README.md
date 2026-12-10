@@ -122,7 +122,7 @@ An authorization request may ask for a recent sign-in with `max_age`, in seconds
 
 `acr_values` only asks, so the user is sent to sign in once: whatever `acr` they sign in with then goes in the ID token, and the relying party decides whether it's enough. The login page can read `passport_oidc::requested_acr(&session)` to ask for a stronger sign-in, such as a second factor, and record what it got with `record_login_with`. A login page that doesn't record the sign-in still counts as the new sign-in.
 
-With `prompt=none`, a user whose sign-in is older than `max_age` is sent back to the client with `login_required`, since they can't be asked to sign in.
+With `prompt=none`, a user whose sign-in is older than `max_age` is sent back to the client with `login_required`, since they can't be asked to sign in. A sign-in this server didn't see, such as by a remember cookie, which starts a session without its record, never meets `max_age`.
 
 `OpenIdConnect` adds the `Reauthenticate` middleware that does this to the `web` group itself, after the session starts. An authorization request with `max_age` or `acr_values` fails while it's removed, rather than being answered without them.
 

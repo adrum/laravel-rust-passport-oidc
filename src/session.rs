@@ -47,6 +47,11 @@ pub(crate) struct SignedIn {
     /// The assurance level the sign-in reached, for `acr`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acr: Option<String>,
+    /// Whether this server didn't see the sign-in, such as one by a remember cookie, which starts
+    /// a session without its record: `at` is then when it first saw the session, which `max_age`
+    /// can't trust.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimated: bool,
 }
 
 /// Record that `user_id` signed in now, for ID tokens' `auth_time`. Call it from the
@@ -81,24 +86,27 @@ pub fn record_login_with(session: &Session, user_id: i64, acr: Option<&str>, amr
             at: laravel::now().timestamp().as_second(),
             amr: amr.iter().map(|method| (*method).to_owned()).collect(),
             acr: acr.filter(|acr| !acr.is_empty()).map(str::to_owned),
+            estimated: false,
         },
     );
     session.forget(REQUESTED_ACR);
 }
 
 /// When and how `user_id` signed in to this session. Without a record, it's now, as far as this
-/// server can tell, which it records.
+/// server can tell, which it records as an estimate.
 pub(crate) fn signed_in(session: &Session, user_id: i64) -> SignedIn {
     match session.get::<SignedIn>(AUTH_TIME) {
         Some(signed_in) if signed_in.user_id == user_id => signed_in,
         _ => {
-            record_login(session, user_id);
-            SignedIn {
+            let signed_in = SignedIn {
                 user_id,
                 at: laravel::now().timestamp().as_second(),
                 amr: Vec::new(),
                 acr: None,
-            }
+                estimated: true,
+            };
+            session.put(AUTH_TIME, signed_in.clone());
+            signed_in
         }
     }
 }

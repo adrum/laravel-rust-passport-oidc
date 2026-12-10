@@ -103,15 +103,18 @@ impl<U: OpenIdUser> Middleware for Reauthenticate<U> {
             // They were signed out and are signed in again, so this is that sign-in, even if the
             // login page didn't record it.
             let mut signed_in = crate::session::signed_in(session, user_id);
-            if signed_in.at < sent.at {
-                signed_in.at = now;
+            if signed_in.at < sent.at || signed_in.estimated {
+                signed_in.at = signed_in.at.max(now);
+                signed_in.estimated = false;
                 session.put(AUTH_TIME, signed_in);
             }
             session.forget(REQUESTED_ACR);
             return Ok(next.run(request).await);
         }
         let signed_in = crate::session::signed_in(session, user_id);
-        let stale = max_age.is_some_and(|max_age| now - signed_in.at > max_age);
+        // A sign-in this server didn't see, such as by a remember cookie, is as old as `max_age`
+        // can't trust.
+        let stale = max_age.is_some_and(|max_age| signed_in.estimated || now - signed_in.at > max_age);
         let weak = !acr_values.is_empty() && !signed_in.acr.as_ref().is_some_and(|acr| acr_values.contains(acr));
         if !stale && !weak {
             return Ok(next.run(request).await);

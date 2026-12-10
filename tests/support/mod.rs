@@ -148,6 +148,12 @@ async fn requested_acr(session: laravel::session::Session) -> laravel::http::Jso
     laravel::http::Json(passport_oidc::requested_acr(&session))
 }
 
+/// Drop this server's record of the sign-in, as a remember cookie's new session lacks it.
+async fn forget_sign_in(session: laravel::session::Session) -> &'static str {
+    session.forget("oidc.auth_time");
+    "Forgotten"
+}
+
 /// Who's signed in.
 async fn whoami(auth: Auth<User>) -> laravel::Result<String> {
     Ok(match auth.user().await? {
@@ -239,6 +245,7 @@ fn configure(edit: impl FnOnce(&mut laravel::config::Config) + 'static) -> larav
                 route.post("/test/login-with/{id}", log_in_with);
                 route.get("/test/requested-acr", requested_acr);
                 route.get("/test/whoami", whoami);
+                route.post("/test/forget-sign-in", forget_sign_in);
                 route.post("/test/logout", log_out);
             });
         })

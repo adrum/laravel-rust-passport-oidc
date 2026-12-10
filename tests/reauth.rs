@@ -208,3 +208,31 @@ async fn someone_else_signing_in_after_being_asked_again_gets_a_new_sid() {
     assert_eq!(again["sub"], abigail.id.to_string());
     assert_ne!(again["sid"], first["sid"]);
 }
+
+#[tokio::test]
+async fn a_sign_in_the_provider_didnt_see_doesnt_meet_max_age() {
+    let app = app();
+    let taylor = taylor(&app).await;
+    let client = client(&app, "Relying Party").await;
+    let browser = sign_in_with(&app, &taylor, None, None, &["pwd"]).await;
+    let forget = async |browser: &TestResponse| {
+        let response = app.post("/test/forget-sign-in").with_cookies_from(browser).await;
+        response.assert_ok();
+        response
+    };
+
+    // Without max_age, the session is taken as it is.
+    let browser = forget(&browser).await;
+    let (_, browser) = code_flow(&app, &browser, &client, &authorize_url(&client.0, "openid", None)).await;
+
+    // With it, when this server first saw the session isn't a sign-in, as with a remember cookie.
+    let browser = forget(&browser).await;
+    let url = with_params(authorize_url(&client.0, "openid", None), "max_age=3600");
+    let response = app.get(&url).with_cookies_from(&browser).await;
+    assert!(
+        sent_to_log_in(&response),
+        "a sign-in this server didn't see met max_age"
+    );
+    let browser = sign_in_with(&app, &taylor, Some(&response), None, &["pwd"]).await;
+    code_flow(&app, &browser, &client, &url).await;
+}
