@@ -1,5 +1,5 @@
 //! The ID-JAG grants at Passport's token endpoint: the token exchange that issues them and the JWT
-//! bearer grant that accepts them. Passport has no way to add grant types, so
+//! bearer grant that accepts them. It also follows each grant's sign-in through its refreshes. Passport has no way to add grant types, so
 //! global middleware answers `POST /oauth/token` for the token exchange and JWT bearer grant
 //! types while they're on, and passes every other request on to Passport, which keeps answering
 //! every other grant type. It also answers Passport's authorization server metadata, so the
@@ -74,6 +74,7 @@ pub(crate) struct TokenForm {
     pub client_secret: Option<String>,
     pub scope: Option<String>,
     pub resource: Option<String>,
+    pub refresh_token: Option<String>,
     // The token exchange's.
     pub requested_token_type: Option<String>,
     pub subject_token: Option<String>,
@@ -125,7 +126,7 @@ impl<U: OpenIdUser> Middleware for TokenEndpoint<U> {
                 Some(crate::id_jag::GRANT_TYPE_JWT_BEARER) if settings.jwt_bearer.id_jag.enabled => {
                     crate::id_jag::bearer::<U>(&request, &form).await?
                 }
-                _ => return Ok(next.run(request).await),
+                _ => return crate::sign_ins::around(request, &form, next).await,
             };
             return Ok(match answer {
                 Ok(fields) => no_store(Response::new(Json(Value::Object(fields)))),

@@ -406,6 +406,18 @@ pub async fn authorize(
     (code, response)
 }
 
+/// Refresh as the client, with its secret in the body.
+pub async fn refresh(app: &Application, client: &(String, String), refresh_token: &str) -> TestResponse {
+    app.post("/oauth/token")
+        .form(json!({
+            "grant_type": "refresh_token",
+            "client_id": client.0,
+            "client_secret": client.1,
+            "refresh_token": refresh_token,
+        }))
+        .await
+}
+
 pub async fn exchange(app: &Application, client_id: &str, secret: &str, code: &str) -> TestResponse {
     app.post("/oauth/token")
         .form(json!({

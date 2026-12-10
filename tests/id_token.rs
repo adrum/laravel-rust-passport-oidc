@@ -201,9 +201,51 @@ async fn a_refresh_gets_a_new_id_token_without_the_sessions_details() {
         claims["at_hash"],
         passport_oidc::jwt::at_hash(refreshed["access_token"].as_str().unwrap())
     );
-    for gone in ["nonce", "sid", "auth_time"] {
+    // §12.2: no nonce. And no sid, since the session it would name may be long gone.
+    for gone in ["nonce", "sid"] {
         assert!(claims.get(gone).is_none(), "a refreshed ID token has no {gone}");
     }
+    assert_eq!(
+        claims["auth_time"], first["auth_time"],
+        "but the original sign-in's auth_time"
+    );
+}
+
+#[tokio::test]
+async fn a_refreshed_id_token_says_when_and_how_the_user_first_signed_in() {
+    let app = app();
+    let taylor = taylor(&app).await;
+    let client = client(&app, "Relying Party").await;
+    let browser = sign_in_with(&app, &taylor, None, Some("urn:example:mfa"), &["pwd", "otp"]).await;
+    let (code, _) = authorize(&app, &browser, &client.0, "openid", None).await;
+    let mut tokens = exchange(&app, &client.0, &client.1, &code).await.json();
+    let first = verified_claims(&app, tokens["id_token"].as_str().unwrap()).await;
+
+    // §12.2: the original sign-in, through every refresh.
+    for _ in 0..2 {
+        app.travel(1.hours());
+        let refreshed = refresh(&app, &client, tokens["refresh_token"].as_str().unwrap()).await;
+        refreshed.assert_ok();
+        tokens = refreshed.json();
+        let claims = verified_claims(&app, tokens["id_token"].as_str().unwrap()).await;
+        assert_eq!(claims["auth_time"], first["auth_time"]);
+        assert_eq!(claims["amr"], json!(["pwd", "otp"]));
+        assert_eq!(claims["acr"], "urn:example:mfa");
+    }
+    assert_eq!(sign_ins(&app).await, 1, "a spent refresh token's sign-in goes");
+
+    // Once Passport purges the grant's tokens, so does oidc:prune-sign-ins.
+    app.scope(async || passport::models::AccessToken::query().delete().await)
+        .await
+        .unwrap();
+    app.command("oidc:prune-sign-ins").await.assert_successful();
+    assert_eq!(sign_ins(&app).await, 0);
+}
+
+async fn sign_ins(app: &Application) -> u64 {
+    app.scope(async || laravel::db::table("oidc_sign_ins").count().await)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

@@ -41,6 +41,7 @@ pub mod jwt;
 mod provider;
 mod reauth;
 mod session;
+mod sign_ins;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod token_endpoint;

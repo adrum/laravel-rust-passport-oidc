@@ -38,7 +38,7 @@ laravel::Application::configure().with_providers(|providers| {
 });
 ```
 
-It registers the `openid`, `profile`, `email`, `address`, and `phone` scopes with Passport, and migrations that add logout columns to `oauth_clients` and the `oidc_session_clients` table, so run them:
+It registers the `openid`, `profile`, `email`, `address`, and `phone` scopes with Passport, and migrations that add logout columns to `oauth_clients` and the `oidc_session_clients` and `oidc_sign_ins` tables, so run them:
 
 ```shell
 laravel migrate
@@ -111,6 +111,8 @@ config.section_mut::<passport_oidc::OidcConfig>().claim_sets.push(
 passport_oidc::record_login_with(&session, user.id, None, &["pwd"]);
 passport_oidc::record_login_with(&session, user.id, Some("urn:example:mfa"), &["pwd", "otp", "mfa"]);
 ```
+
+A refreshed ID token says when and how the user first signed in, as OpenID Connect Core §12.2 asks, through every refresh, so an ID-JAG exchanged for one does too, though not the `nonce` or `sid`. Passport seals refresh tokens with a key only it holds, so the token endpoint's middleware keeps each grant's sign-in in `oidc_sign_ins`, by its latest access token and the SHA-256 of its refresh token, and `oidc:prune-sign-ins` deletes those whose tokens Passport purged, daily.
 
 `passport_oidc::record_login(&session, user.id)` records the time alone. Without either, `auth_time` is when the authorization endpoint first saw the user signed in to the session, and ID tokens have no `amr` or `acr`.
 

@@ -7,7 +7,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use passport::{Passport, PassportConfig, Scope};
 
 use crate::config::OidcConfig;
-use crate::console::PruneSessionClients;
+use crate::console::{PruneSessionClients, PruneSignIns};
 use crate::id_jag::IdJagKeys;
 use crate::id_token::{IdTokens, OPENID};
 use crate::reauth::Reauthenticate;
@@ -26,7 +26,7 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// ```
 ///
 /// It adds the `openid`, `profile`, `email`, `address`, and `phone` scopes, ID tokens, the
-/// migrations, the `oidc:prune-session-clients` command, [`Reauthenticate`] to the `web` group,
+/// migrations, the `oidc:prune-session-clients` and `oidc:prune-sign-ins` commands, [`Reauthenticate`] to the `web` group,
 /// and the routes:
 ///
 /// | Route | Group | |
@@ -36,9 +36,10 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// | `GET`, `POST /oauth/userinfo` | none | The user's claims, for an access token |
 /// | `GET`, `POST /oauth/logout`, with `OIDC_END_SESSION` | `web`, no CSRF token | RP-initiated logout |
 ///
-/// While it issues or accepts ID-JAGs, global middleware answers `POST /oauth/token` for the token
-/// exchange or JWT bearer grant type, and the authorization server metadata, ahead of Passport,
-/// which answers every other grant type.
+/// Global middleware goes ahead of Passport at `POST /oauth/token`. While it issues or accepts
+/// ID-JAGs, it answers the token exchange or JWT bearer grant type, and the authorization server
+/// metadata, and Passport answers every other grant type. It also keeps each grant's sign-in in
+/// `oidc_sign_ins`, so refreshed ID tokens say when and how the user first signed in.
 pub struct OpenIdConnect<U> {
     passport: Passport<U>,
 }
@@ -94,6 +95,8 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
 
         app.migrations().add(migrations());
         app.commands().add::<PruneSessionClients>();
+        app.commands().add::<PruneSignIns>();
+        app.schedule().command("oidc:prune-sign-ins").daily();
         // After the session starts, which the web group does first.
         app.middleware().web(|web| {
             web.append(Reauthenticate::<U>::new());
@@ -101,11 +104,9 @@ impl<U: OpenIdUser> ServiceProvider for OpenIdConnect<U> {
         if settings.jwt_bearer.id_jag.enabled {
             app.singleton(async |_| Ok(IdJagKeys::default()));
         }
-        if settings.token_exchange.id_jag.enabled || settings.jwt_bearer.id_jag.enabled {
-            // Passport answers /oauth/token and its metadata, so the ID-JAG grants go in front of
-            // it.
-            app.middleware().append(TokenEndpoint::<U>::new());
-        }
+        // Passport answers /oauth/token and its metadata, so the ID-JAG grants, and following
+        // sign-ins through refreshes, go in front of it.
+        app.middleware().append(TokenEndpoint::<U>::new());
         if settings.backchannel_logout.enabled {
             app.schedule().command("oidc:prune-session-clients").daily();
         }

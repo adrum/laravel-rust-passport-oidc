@@ -78,7 +78,23 @@ impl<U: OpenIdUser> Extension for IdTokens<U> {
             let Some(user) = U::find_oauth_user(user_id).await? else {
                 return Ok(fields);
             };
-            let id_token = id_token(&user, user_id, issued).await?;
+            // A refreshed ID token says when and how the user first signed in (OpenID Connect
+            // Core §12.2), as the one it replaces did, though not its nonce or sid.
+            let mut refreshed = Fields::new();
+            let authorization = match crate::sign_ins::refreshed() {
+                Some(sign_in) if issued.grant_type == "refresh_token" => {
+                    refreshed.insert("auth_time".to_owned(), json!(sign_in.auth_time));
+                    if !sign_in.amr.is_empty() {
+                        refreshed.insert("amr".to_owned(), json!(sign_in.amr));
+                    }
+                    if let Some(acr) = sign_in.acr {
+                        refreshed.insert("acr".to_owned(), json!(acr));
+                    }
+                    &refreshed
+                }
+                _ => issued.authorization,
+            };
+            let id_token = id_token(&user, user_id, issued, authorization).await?;
             fields.insert("id_token".to_owned(), json!(id_token));
             Ok(fields)
         })
@@ -86,14 +102,19 @@ impl<U: OpenIdUser> Extension for IdTokens<U> {
 }
 
 /// The ID token for `user` that goes with `issued`.
-async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_>) -> laravel::Result<String> {
+async fn id_token<U: OpenIdUser>(
+    user: &U,
+    user_id: i64,
+    issued: &IssuedToken<'_>,
+    authorization: &Fields,
+) -> laravel::Result<String> {
     sign_id_token(
         user,
         user_id,
         issued.client,
         issued.scopes,
         Some(issued.access_token),
-        issued.authorization,
+        authorization,
         issued.keys,
     )
     .await

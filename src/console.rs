@@ -34,6 +34,21 @@ impl PruneSessionClients {
     }
 }
 
+/// Delete the sign-ins kept for grants whose access tokens Passport has purged, which their
+/// refreshes no longer need. Scheduled daily.
+#[derive(clap::Parser)]
+#[command(name = "oidc:prune-sign-ins")]
+pub struct PruneSignIns;
+
+#[laravel::console::command]
+impl PruneSignIns {
+    async fn handle(self, console: &mut Console) -> laravel::Result<u8> {
+        let deleted = crate::sign_ins::prune().await?;
+        console.success(format!("Pruned {deleted} sign-in(s) of purged grants."));
+        Ok(0)
+    }
+}
+
 /// Twice the session lifetime, in whole hours.
 fn default_hours() -> i64 {
     let minutes = i64::try_from(laravel::config().session.lifetime.as_secs() / 60).unwrap_or(i64::MAX);
