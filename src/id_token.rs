@@ -6,6 +6,7 @@
 use std::marker::PhantomData;
 
 use passport::extension::{Authorization, BoxFuture, Extension, Fields, IssuedToken};
+use passport::{Client, Keys};
 use serde_json::{Value, json};
 
 use crate::OpenIdUser;
@@ -86,13 +87,53 @@ impl<U: OpenIdUser> Extension for IdTokens<U> {
 
 /// The ID token for `user` that goes with `issued`.
 async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_>) -> laravel::Result<String> {
+    sign_id_token(
+        user,
+        user_id,
+        issued.client,
+        issued.scopes,
+        Some(issued.access_token),
+        issued.authorization,
+        issued.keys,
+    )
+    .await
+}
+
+/// An ID token for `user`, the user `user_id`, for the client `client`, with the claims `scopes`
+/// release, as the token endpoint would sign it for a refresh: without a `nonce`, `sid`,
+/// `auth_time`, `amr`, `acr`, or `at_hash`. It skips every grant's checks: it's for tests, such
+/// as an `id_token_hint` for the end session endpoint or a `subject_token` for the token exchange,
+/// and for trusted code.
+///
+/// # Errors
+///
+/// Fails when the user's claims, the claim sets, or Passport's keys do.
+pub async fn issue_id_token<U: OpenIdUser>(
+    client: &Client,
+    user: &U,
+    scopes: impl IntoIterator<Item = impl Into<String>>,
+) -> laravel::Result<String> {
+    let keys = laravel::resolve::<Keys>().await?;
+    let scopes: Vec<String> = scopes.into_iter().map(Into::into).collect();
+    sign_id_token(user, user.auth_id(), client, &scopes, None, &Fields::new(), &keys).await
+}
+
+async fn sign_id_token<U: OpenIdUser>(
+    user: &U,
+    user_id: i64,
+    client: &Client,
+    scopes: &[String],
+    access_token: Option<&str>,
+    authorization: &Fields,
+    keys: &Keys,
+) -> laravel::Result<String> {
     let settings = config();
-    let client_id = issued.client.id.to_string();
+    let client_id = client.id.to_string();
     let now = laravel::now().timestamp().as_second();
 
     let mut claims = serde_json::Map::new();
     if settings.claims_in_id_token {
-        claims = crate::claim_extractor()?.extract(issued.scopes, &user.claims().await?);
+        claims = crate::claim_extractor()?.extract(scopes, &user.claims().await?);
     }
     // After the user's claims, so none of them can stand in for these.
     for (name, value) in [
@@ -102,12 +143,15 @@ async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_
         ("azp", json!(client_id)),
         ("iat", json!(now)),
         ("exp", json!(now + settings.id_token_lifetime.as_secs())),
-        ("at_hash", json!(crate::jwt::at_hash(issued.access_token))),
     ] {
         claims.insert(name.to_owned(), value);
     }
+    match access_token {
+        Some(access_token) => claims.insert("at_hash".to_owned(), json!(crate::jwt::at_hash(access_token))),
+        None => claims.remove("at_hash"),
+    };
     for name in ["nonce", "auth_time", "amr", "acr"] {
-        match issued.authorization.get(name) {
+        match authorization.get(name) {
             Some(value) if !value.is_null() => {
                 claims.insert(name.to_owned(), value.clone());
             }
@@ -118,7 +162,7 @@ async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_
     }
     claims.remove("sid");
     // A refreshed ID token carries no `sid`: the session it named may be long over.
-    if let Some(Value::String(sid)) = issued.authorization.get("sid")
+    if let Some(Value::String(sid)) = authorization.get("sid")
         && settings.backchannel_logout.enabled
     {
         claims.insert("sid".to_owned(), json!(sid));
@@ -126,5 +170,5 @@ async fn id_token<U: OpenIdUser>(user: &U, user_id: i64, issued: &IssuedToken<'_
         // exchanged its code has nothing to log out of.
         crate::backchannel::remember(sid, &client_id).await?;
     }
-    crate::jwt::sign(issued.keys, "JWT", &Value::Object(claims))
+    crate::jwt::sign(keys, "JWT", &Value::Object(claims))
 }

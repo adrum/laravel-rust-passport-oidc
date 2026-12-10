@@ -269,3 +269,29 @@ async fn sign_in_time_comes_from_the_login_when_recorded() {
     assert_eq!(claims["auth_time"], signed_in);
     assert_eq!(claims["iat"], signed_in + 600);
 }
+
+#[tokio::test]
+async fn trusted_code_can_issue_an_id_token_as_a_refresh_would() {
+    let app = app();
+    let taylor = taylor(&app).await;
+    let client = client(&app, "Relying Party").await;
+
+    let token = app
+        .scope(async || {
+            let client = passport::Client::find_active(&client.0)
+                .await?
+                .expect("the client exists");
+            passport_oidc::issue_id_token(&client, &taylor, ["openid", "email"]).await
+        })
+        .await
+        .unwrap();
+
+    let claims = verified_claims(&app, &token).await;
+    assert_eq!(claims["sub"], taylor.id.to_string());
+    assert_eq!(claims["aud"], client.0);
+    assert_eq!(claims["azp"], client.0);
+    assert_eq!(claims["email"], "taylor@example.com");
+    for absent in ["nonce", "sid", "auth_time", "amr", "acr", "at_hash"] {
+        assert!(claims.get(absent).is_none(), "no {absent}");
+    }
+}

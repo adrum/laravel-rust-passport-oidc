@@ -315,6 +315,8 @@ let claims = app.scope(async || passport_oidc::testing::id_token_claims(&id_toke
 assert_eq!(claims["email"], "taylor@example.com");
 ```
 
+`passport_oidc::issue_id_token(&client, &user, ["openid"])` signs an ID token for a client and user as a refresh would, without a `nonce`, `sid`, `auth_time`, `amr`, `acr`, or `at_hash`, skipping the grants' checks, such as for an `id_token_hint` or a token exchange's `subject_token` in a test.
+
 ## Testing this package
 
 ```shell

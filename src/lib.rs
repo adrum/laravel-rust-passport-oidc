@@ -59,7 +59,7 @@ pub use id_jag::{
     IdJagIssued, IdJagPolicy, IdJagRequest, IdJagSubject, JwtBearerConfig, JwtBearerIdJagConfig, SubjectResolver,
     TOKEN_TYPE_ID_JAG, TOKEN_TYPE_ID_TOKEN, TrustedIssuer, verify_id_jag,
 };
-pub use id_token::OPENID;
+pub use id_token::{OPENID, issue_id_token};
 pub use issuer::issuer;
 pub use provider::OpenIdConnect;
 pub use reauth::Reauthenticate;
