@@ -294,6 +294,33 @@ async fn the_token_exchange_checks_the_client() {
 }
 
 #[tokio::test]
+async fn wrong_client_secrets_are_limited_across_an_ipv6_network() {
+    let app = issuing_app(policy());
+    let taylor = taylor(&app).await;
+    let hub = hub(&app, false).await;
+    let (token, _) = id_token(&app, &taylor, &hub).await;
+    let wrong = (hub.0.clone(), "wrong".to_owned());
+    let exchange = |client: &(String, String), ip: &str| {
+        app.post("/oauth/token")
+            .with_ip(ip.parse::<std::net::IpAddr>().unwrap())
+            .header("authorization", basic(client))
+            .form(exchange_form(&token, &[]))
+    };
+
+    // Each attempt comes from a different address in one /64, as a client rotating addresses would.
+    for host in 1..=10 {
+        exchange(&wrong, &format!("2001:db8:1:2::{host}"))
+            .await
+            .assert_status(401);
+    }
+    let response = exchange(&wrong, "2001:db8:1:2::99").await;
+    response.assert_status(429);
+    assert_eq!(response.json()["error"], "invalid_client");
+    // Another network isn't held back.
+    exchange(&hub, "2001:db8:1:3::1").await.assert_ok();
+}
+
+#[tokio::test]
 async fn a_public_client_may_exchange_when_allowed() {
     let app = issuing_app_with(policy(), |settings| {
         settings.token_exchange.id_jag.require_confidential_client = false;

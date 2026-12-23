@@ -220,7 +220,7 @@ pub(crate) async fn authenticate_client(
         return Ok(Ok(client));
     };
 
-    let key = format!("passport.client-auth:{}:{}", client.id, request.ip());
+    let key = format!("passport.client-auth:{}:{}", client.id, request.ip_network());
     if laravel::rate_limit::check(&key, FAILED_CLIENT_AUTH_LIMIT)
         .await?
         .is_err()
@@ -240,7 +240,7 @@ pub(crate) async fn authenticate_client(
     Ok(Ok(client))
 }
 
-/// Passport's: how many wrong secrets a client may get from one address.
+/// Passport's: how many wrong secrets a client may get from one IPv4 address or IPv6 `/64`.
 const FAILED_CLIENT_AUTH_LIMIT: laravel::rate_limit::Limit = laravel::rate_limit::Limit::per_minute(10);
 
 /// HTTP Basic credentials are form-encoded first ([RFC 6749 §2.3.1](https://datatracker.ietf.org/doc/html/rfc6749#section-2.3.1)).
