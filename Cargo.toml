@@ -24,8 +24,8 @@ database-postgres = ["laravel-rust/database-postgres", "laravel-rust-passport/da
 testing = []
 
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false, features = ["database", "inertia"] }
-laravel-rust-passport = { version = "0.4", default-features = false }
+laravel-rust = { version = "0.5", default-features = false, features = ["database", "inertia"] }
+laravel-rust-passport = { version = "0.5", default-features = false }
 base64 = "0.23"
 getrandom = "0.4"
 # Verifying ID-JAGs, which trusted issuers may sign with RSA or ECDSA keys.
