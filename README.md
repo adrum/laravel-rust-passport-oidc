@@ -8,8 +8,8 @@ ID tokens are RS256 JWTs signed with Passport's key and named by its JWK thumbpr
 
 ```toml
 [dependencies]
-laravel-rust-passport = "0.4"
-laravel-rust-passport-oidc = "0.4"
+laravel-rust-passport = "0.5"
+laravel-rust-passport-oidc = "0.5"
 ```
 
 The crate is `laravel-rust-passport-oidc`, and its library is `passport_oidc`, so code uses `passport_oidc::...`.
@@ -311,7 +311,7 @@ With the `testing` feature, `passport_oidc::testing` reads the ID tokens and log
 
 ```toml
 [dev-dependencies]
-laravel-rust-passport-oidc = { version = "0.4", features = ["testing"] }
+laravel-rust-passport-oidc = { version = "0.5", features = ["testing"] }
 ```
 
 ```rust

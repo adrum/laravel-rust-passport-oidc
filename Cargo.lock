@@ -2316,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-passport-oidc"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
